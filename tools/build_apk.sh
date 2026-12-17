@@ -86,11 +86,14 @@ export GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD="monkeygame"
 
 echo "== Import"
 cd "$ROOT"
-"$GODOT_BIN" --headless --import
+# Godot can crash while shutting down after a first import (the plugin unloading).
+# The import itself has finished by then, so a non-zero exit here is not fatal.
+"$GODOT_BIN" --headless --import || echo "(import exited with $?, continuing)"
 
 echo "== Export"
 mkdir -p build
-"$GODOT_BIN" --headless --export-release "Quest" "$ROOT/build/MonkeyGame.apk"
+rm -f build/MonkeyGame.apk
+"$GODOT_BIN" --headless --export-release "Quest" "$ROOT/build/MonkeyGame.apk" || echo "(export exited with $?)"
 
 if [ ! -s build/MonkeyGame.apk ]; then
   echo "Export failed: no APK produced" >&2
