@@ -1,0 +1,95 @@
+# Monkey Game
+
+A gorilla-style VR game for Meta Quest (made for the Quest 3S), built with
+[Godot 4.7](https://godotengine.org) and OpenXR. There's no thumbstick walking:
+you push off the ground and walls with your hands, like in Gorilla Tag.
+
+No watermark and no royalties. Godot is MIT-licensed, and the Godot logo splash
+screen is turned off in `project.godot`.
+
+## Controls
+
+| Action | How |
+|---|---|
+| Move | Push your hands against the ground or a wall and the body moves the other way |
+| Jump | Swing your arms down and back hard, then let go |
+| Climb | Pull down on branches and tree trunks, hand over hand |
+| Turn | Right thumbstick left/right (45° snap turn) |
+| Respawn | Automatic if you fall off the map |
+
+## Getting the APK
+
+Every push to `main` triggers GitHub Actions, which builds the APK
+(`.github/workflows/build-quest.yml`, about 5 minutes).
+
+1. Open the repo on GitHub, then **Releases** (right side of the page).
+2. Download `MonkeyGame.apk` from the newest `build-N` release.
+
+You can also start a build without pushing: go to **Actions**, pick
+**Build Quest APK**, then **Run workflow**.
+
+## Sideloading onto the Quest 3S
+
+You only do steps 1–3 once.
+
+1. **Get a developer account.** Go to <https://developers.meta.com/horizon/>,
+   sign in with the same Meta account that's on your headset, create an
+   organization (any name), and verify your account. Meta asks for a phone
+   number or a payment method to verify.
+2. **Turn on Developer Mode.** On your phone, open the **Meta Horizon** app.
+   Go to **Devices**, select your Quest 3S, then **Headset settings** →
+   **Developer mode**, and turn it on. Restart the headset.
+3. **Install a sideloading tool on your PC:**
+   - **SideQuest** (easiest): <https://sidequestvr.com/setup-howto>, the
+     *Advanced Installer* version.
+   - Or **Meta Quest Developer Hub** (official, Windows/Mac).
+   - Or plain `adb` from Android platform-tools.
+   - On Windows, also install the **Oculus ADB Drivers** if your Quest isn't
+     detected.
+4. **Connect the headset** to your PC with a USB-C data cable (a charge-only cable won't
+   work). Put the headset on and accept **Allow USB debugging**. Tick
+   *Always allow from this computer*.
+5. **Install the APK:**
+   - SideQuest: drag `MonkeyGame.apk` onto the SideQuest window, or click
+     the "Install APK" button at the top.
+   - adb: `adb install -r MonkeyGame.apk`
+6. **Play.** On the headset, open the **App Library**, open the filter
+   dropdown at the top right, and choose **Unknown sources**.
+   **Monkey Game** is listed there.
+
+Every build is signed with the same key (`tools/sideload.keystore`), so new
+builds install over the old one with `adb install -r`. You don't need to uninstall first.
+
+> That key is only for sideloading. If you ever publish to the Meta Horizon
+> Store, make a new private key and keep it out of the repo.
+
+## Building on your own PC (optional)
+
+On Linux, with Java 17+ and an Android SDK (`ANDROID_HOME`) that includes
+`platforms;android-36`, `build-tools;36.1.0` and `platform-tools`:
+
+```bash
+./tools/build_apk.sh        # -> build/MonkeyGame.apk
+```
+
+To edit the game, install Godot 4.7.2 and open this folder. Then install the
+**Godot OpenXR Vendors plugin v5** from the AssetLib tab (the build script
+downloads it automatically).
+
+## Project layout
+
+| Path | What it is |
+|---|---|
+| `scripts/player.gd` | The arm locomotion. Speed, jump strength and hand size are exported variables at the top |
+| `scripts/level.gd` | Builds the forest map out of boxes and cylinders. Change `map_seed` for a different layout |
+| `scripts/main.gd` | Starts OpenXR and sets up the lighting |
+| `scenes/main.tscn` | The main scene: player rig, controllers and level |
+| `export_presets.cfg` | Android/Quest export settings |
+| `tools/build_apk.sh` | Downloads Godot and the Quest plugin, then exports the APK |
+
+## Ideas for next steps
+
+- Tag mode: bots first, then online multiplayer (Godot has ENet and WebRTC
+  built in; you'll need a small server).
+- Real models for the map and a gorilla body that other players can see.
+- Settings for turn style (smooth or snap) and player height.

@@ -1,0 +1,49 @@
+; Engine configuration file.
+; Godot 4.7 project for Meta Quest (OpenXR, Mobile renderer).
+
+config_version=5
+
+[application]
+
+config/name="Monkey Game"
+config/description="Gorilla-style arm locomotion VR game for Meta Quest."
+config/version="0.1.0"
+run/main_scene="res://scenes/main.tscn"
+config/icon="res://icon.png"
+config/features=PackedStringArray("4.7", "Mobile")
+boot_splash/show_image=false
+boot_splash/bg_color=Color(0, 0, 0, 1)
+boot_splash/minimum_display_time=0
+
+[display]
+
+window/vsync/vsync_mode=0
+
+[physics]
+
+common/physics_ticks_per_second=72
+common/physics_interpolation=false
+3d/physics_engine="Jolt Physics"
+
+[layer_names]
+
+3d_physics/layer_1="world"
+3d_physics/layer_2="player"
+3d_physics/layer_3="hands"
+
+[rendering]
+
+renderer/rendering_method="mobile"
+renderer/rendering_method.mobile="mobile"
+textures/vram_compression/import_etc2_astc=true
+anti_aliasing/quality/msaa_3d=2
+lights_and_shadows/directional_shadow/size=2048
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality=0
+environment/defaults/default_clear_color=Color(0.55, 0.75, 0.95, 1)
+
+[xr]
+
+openxr/enabled=true
+openxr/foveation_level=3
+openxr/foveation_dynamic=true
+shaders/enabled=true
