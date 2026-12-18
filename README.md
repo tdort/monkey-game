@@ -15,6 +15,7 @@ screen is turned off in `project.godot`.
 | Jump | Swing your arms down and back hard, then let go |
 | Climb | Pull down on branches and tree trunks, hand over hand |
 | Turn | Right thumbstick left/right (45° snap turn) |
+| Reset height | Stand up straight and press **B** or **Y** |
 | Respawn | Automatic if you fall off the map |
 
 ## Getting the APK
@@ -80,7 +81,7 @@ downloads it automatically).
 
 | Path | What it is |
 |---|---|
-| `scripts/player.gd` | The arm locomotion. Speed, jump strength and hand size are exported variables at the top |
+| `scripts/player.gd` | The arm locomotion. Speed, jump strength, hand size and `gorilla_head_height` (0.85 m) are exported variables at the top |
 | `scripts/level.gd` | Builds the forest map out of boxes and cylinders. Change `map_seed` for a different layout |
 | `scripts/main.gd` | Starts OpenXR and sets up the lighting |
 | `scenes/main.tscn` | The main scene: player rig, controllers and level |

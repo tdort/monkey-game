@@ -10,7 +10,7 @@ extends CharacterBody3D
 @export var hand_radius := 0.07          ## Size of each hand's collision sphere (m).
 @export var hand_offset := Vector3(0.0, -0.01, 0.03) ## Hand position relative to the controller pose.
 @export var max_arm_length := 1.5        ## Hands further than this from the head snap back.
-@export var height_offset := -0.6        ## Lowers your view so the ground is at hand height, like a gorilla.
+@export var gorilla_head_height := 0.85  ## Your in-game eye height (m). Lower = ground is closer to your hands.
 @export var jump_multiplier := 1.2       ## Extra boost when you let go.
 @export var max_jump_speed := 7.5        ## Speed cap for a launch (m/s).
 @export var min_launch_speed := 0.4      ## Slower than this on release and you just drop.
@@ -32,6 +32,8 @@ var _query := PhysicsShapeQueryParameters3D.new()
 var _velocity_history: Array[Vector3] = []
 var _was_touching := false
 var _turn_ready := true
+var _height_calibrated := false
+var _tracked_frames := 0
 var _spawn: Transform3D
 var _tap_sound: AudioStreamWAV
 
@@ -48,7 +50,6 @@ class Hand:
 
 func _ready() -> void:
 	_spawn = global_transform
-	origin.position.y = height_offset
 	_sphere.radius = hand_radius
 	_query.shape = _sphere
 	_query.collision_mask = WORLD_MASK
@@ -62,6 +63,7 @@ func _ready() -> void:
 	for ctrl_name in ["LeftController", "RightController"]:
 		var hand := Hand.new()
 		hand.controller = origin.get_node(ctrl_name)
+		hand.controller.button_pressed.connect(_on_button_pressed)
 		hand.visual = _make_hand_visual(ctrl_name == "LeftController")
 		hand.audio = AudioStreamPlayer3D.new()
 		hand.audio.stream = _tap_sound
@@ -72,6 +74,8 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if not _height_calibrated:
+		_try_calibrate_height()
 	_update_body_shape()
 	_snap_turn()
 
@@ -303,3 +307,35 @@ func _make_tap_sound() -> AudioStreamWAV:
 	wav.stereo = false
 	wav.data = data
 	return wav
+
+
+# --- Height calibration ---------------------------------------------------
+# Your real head height (and the headset's floor setting) varies, so instead of
+# a fixed offset we measure where your head is and shift the world so your eyes
+# sit at gorilla_head_height. Stand up straight and press B or Y to redo it.
+
+func _try_calibrate_height() -> void:
+	var head := XRServer.get_tracker(&"head") as XRPositionalTracker
+	if head == null:
+		return
+	var pose := head.get_pose(&"default")
+	if pose == null or not pose.has_tracking_data:
+		return
+	# Wait about half a second so the headset has settled after start-up.
+	_tracked_frames += 1
+	if _tracked_frames >= 40:
+		_calibrate_height()
+
+
+func _calibrate_height() -> void:
+	origin.position.y = gorilla_head_height - camera.position.y
+	_height_calibrated = true
+	for hand in _hands:
+		hand.initialised = false
+		hand.touching = false
+	print("Height calibrated: real eye height %.2f m -> origin offset %.2f m" % [camera.position.y, origin.position.y])
+
+
+func _on_button_pressed(button: String) -> void:
+	if button == "by_button":
+		_calibrate_height()
