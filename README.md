@@ -31,6 +31,8 @@ it and run `MonkeyGame.exe`. Windows may warn that the app is unrecognised; choo
 | Move | WASD or arrow keys (Shift to run) |
 | Jump | Space |
 | Look | Mouse |
+| Reach with a hand | Hold left mouse (left hand) or right mouse (right hand) |
+| Climb / swing like VR | Hold a hand against the ground or a wall, move the mouse to drag yourself, then let go to launch. A quick pull flies further |
 | Type on the computer | Walk up to it and click its keys |
 | Free the mouse | Esc (click to grab it again) |
 | Hide the help text | F1 |

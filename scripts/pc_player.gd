@@ -3,8 +3,11 @@ extends CharacterBody3D
 ## VR players. Same size as a VR gorilla, same server, same rooms.
 ##
 ##   WASD / arrows   move          Space   jump        Shift   run
-##   Mouse           look          Click   press a computer key
-##   Esc             free the mouse (click to grab it again)
+##   Mouse           look          Esc     free the mouse
+##   Hold left / right mouse button: reach out with that hand where you aim.
+##   Hands are solid: grab the ground or a wall and move the mouse to drag
+##   yourself along, then let go to launch, just like VR arm movement.
+##   Clicking the computer's keys types on it.
 
 @export var eye_height := 0.6        ## Same as a VR gorilla's default eye height.
 @export var walk_speed := 4.0
@@ -12,8 +15,18 @@ extends CharacterBody3D
 @export var jump_speed := 5.5
 @export var gravity := 9.8
 @export var mouse_sensitivity := 0.0025
-@export var reach := 3.0             ## How far away you can click computer keys (m).
+@export var click_reach := 3.0       ## How far away you can click computer keys (m).
+@export var arm_reach := 1.0         ## How far in front of your eyes a held-out hand goes (m).
+@export var hand_radius := 0.07
+@export var max_push_speed := 12.0   ## Fastest your hands can move the body (m/s).
+@export var jump_multiplier := 1.3   ## Boost when you let go mid-swing, same as VR.
+@export var max_jump_speed := 8.5
+@export var min_launch_speed := 0.5
+@export var hand_speed := 4.0        ## How fast a hand reaches out or pulls back (m/s), so it moves like a real arm.
 @export var respawn_height := -25.0
+
+const WORLD_MASK := 1
+const VELOCITY_HISTORY := 4
 
 @onready var camera: Camera3D = $Camera3D
 
@@ -21,10 +34,11 @@ var _hands: Array[Hand] = []
 var _pitch := 0.0
 var _spawn: Transform3D
 var _walk_phase := 0.0
-var _reach_target := [Vector3.ZERO, Vector3.ZERO]
-var _reach_time := [0.0, 0.0]
-var _next_hand := 1
 var _help: Label
+var _sphere := SphereShape3D.new()
+var _query := PhysicsShapeQueryParameters3D.new()
+var _velocity_history: Array[Vector3] = []
+var _was_touching := false
 
 
 class Hand:
@@ -32,12 +46,20 @@ class Hand:
 	var pos := Vector3.ZERO
 	var controller = null  # no controller on PC; kept so shared code can check it
 	var touching := false
+	var held := false      # mouse button down
+	var initialised := false
+	var offset := Vector3.ZERO  # where the hand is heading, in camera space (eased)
 
 
 func _ready() -> void:
 	_spawn = global_transform
 	camera.position = Vector3(0, eye_height, 0)
 	camera.current = true
+	_sphere.radius = hand_radius
+	_query.shape = _sphere
+	_query.collision_mask = WORLD_MASK
+	_query.exclude = [get_rid()]
+	_query.margin = 0.0
 	for left in [true, false]:
 		var h := Hand.new()
 		h.visual = _make_hand_visual(left)
@@ -49,20 +71,84 @@ func _ready() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		rotate_y(-event.relative.x * mouse_sensitivity)
-		_pitch = clampf(_pitch - event.relative.y * mouse_sensitivity, deg_to_rad(-85), deg_to_rad(85))
+		_pitch = clampf(_pitch - event.relative.y * mouse_sensitivity, deg_to_rad(-89), deg_to_rad(89))
 		camera.rotation.x = _pitch
-	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+	elif event is InputEventMouseButton and (event.button_index == MOUSE_BUTTON_LEFT or event.button_index == MOUSE_BUTTON_RIGHT):
+		if event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-		else:
-			_click()
+			return
+		var i := 0 if event.button_index == MOUSE_BUTTON_LEFT else 1
+		_hands[i].held = event.pressed
+		if event.pressed:
+			_click(i)
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		for h in _hands:
+			h.held = false
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_F1:
 		_help.visible = not _help.visible
 
 
 func _physics_process(delta: float) -> void:
+	# --- Hands: solid spheres, held-out hands can grab and drag the body ---
+	var push := Vector3.ZERO
+	var touch_count := 0
+	var max_step := max_push_speed * delta
+	for i in 2:
+		var h := _hands[i]
+		var target := _hand_target(i, delta)
+		if not h.initialised:
+			_place_hand(h, target)
+			h.initialised = true
+			continue
+		# Lost hand (inside something, or far away after a respawn): put it back.
+		if h.pos.distance_to(camera.global_position) > arm_reach + 0.6 or _overlaps(h.pos):
+			_place_hand(h, target)
+		var motion := target - h.pos
+		var contact = null
+		if h.touching and motion.length() < 0.02:
+			contact = h.pos  # gripping: small jitters don't let go
+		else:
+			contact = _sweep(h.pos, motion)
+			if contact == null and _overlaps(target):
+				contact = h.pos
+		if contact == null:
+			h.pos = target
+			h.touching = false
+			continue
+		var first_touch := not h.touching
+		h.pos = contact
+		# Only a held-out hand grips; a resting hand just can't pass through things.
+		h.touching = h.held
+		if h.held:
+			touch_count += 1
+			if not first_touch:  # the first frame only grips, so reaching out never shoves you
+				push += (h.pos - target).limit_length(max_step)
+
+	if touch_count > 0:
+		# Holding on: the hands move the body, gravity is off, like VR.
+		var before := global_position
+		velocity = (push / touch_count) / delta
+		move_and_slide()
+		var moved := ((global_position - before) / delta).limit_length(max_push_speed)
+		_velocity_history.append(moved)
+		if _velocity_history.size() > VELOCITY_HISTORY:
+			_velocity_history.pop_front()
+		velocity = Vector3.ZERO
+	else:
+		if _was_touching:
+			_launch()
+		_walk(delta)
+	_was_touching = touch_count > 0
+
+	if global_position.y < respawn_height:
+		global_transform = _spawn
+		velocity = Vector3.ZERO
+		for h in _hands:
+			h.initialised = false
+
+
+func _walk(delta: float) -> void:
 	var input := Vector2.ZERO
 	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		input = Vector2(
@@ -74,53 +160,99 @@ func _physics_process(delta: float) -> void:
 	var speed := run_speed if Input.is_physical_key_pressed(KEY_SHIFT) else walk_speed
 	var wish := global_basis * Vector3(input.x, 0, input.y) * speed
 
-	var accel := 12.0 if is_on_floor() else 3.0
-	velocity.x = lerpf(velocity.x, wish.x, clampf(accel * delta, 0, 1))
-	velocity.z = lerpf(velocity.z, wish.z, clampf(accel * delta, 0, 1))
+	if is_on_floor():
+		var k := clampf(12.0 * delta, 0, 1)
+		velocity.x = lerpf(velocity.x, wish.x, k)
+		velocity.z = lerpf(velocity.z, wish.z, k)
+	elif input != Vector2.ZERO:
+		# A little air control, without eating the speed of a swing.
+		var k := clampf(3.0 * delta, 0, 1)
+		var flat := Vector2(velocity.x, velocity.z)
+		var steered := flat.lerp(Vector2(wish.x, wish.z), k)
+		if steered.length() < flat.length():
+			steered = steered.normalized() * flat.length()
+		velocity.x = steered.x
+		velocity.z = steered.y
 	velocity.y -= gravity * delta
 	if is_on_floor() and Input.is_physical_key_pressed(KEY_SPACE) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		velocity.y = jump_speed
 	move_and_slide()
 
-	if global_position.y < respawn_height:
-		global_transform = _spawn
-		velocity = Vector3.ZERO
+
+func _launch() -> void:
+	if _velocity_history.is_empty():
+		return
+	var avg := Vector3.ZERO
+	for v in _velocity_history:
+		avg += v
+	avg /= _velocity_history.size()
+	_velocity_history.clear()
+	velocity = Vector3.ZERO if avg.length() < min_launch_speed else (avg * jump_multiplier).limit_length(max_jump_speed)
+
+
+func _hand_target(i: int, delta: float) -> Vector3:
+	var h := _hands[i]
+	var side := -1.0 if i == 0 else 1.0
+	var want: Vector3
+	if h.held:
+		# Out where you aim, a little to that hand's side of the crosshair.
+		want = Vector3(side * 0.12, -0.04, -arm_reach)
+	else:
+		# Resting: arms swing like a gorilla knuckle-walking.
+		var swing := clampf(Vector2(velocity.x, velocity.z).length() / run_speed, 0.0, 1.0)
+		var phase := _walk_phase + (PI if i == 1 else 0.0)
+		want = Vector3(side * 0.24, -0.32 + sin(phase) * 0.05 * swing, -0.32 + cos(phase) * 0.14 * swing)
+	if not h.initialised:
+		h.offset = want
+	# Ease the hand towards where it wants to be instead of teleporting it.
+	# A hand that is gripping stays at its length: only your aim moves it.
+	if not (h.held and h.touching):
+		h.offset = h.offset.move_toward(want, hand_speed * delta)
+	return camera.global_transform * h.offset
 
 
 func _process(delta: float) -> void:
-	# Arms swing like a gorilla knuckle-walking; a click reaches out.
-	var flat_speed := Vector2(velocity.x, velocity.z).length()
-	_walk_phase += delta * (2.0 + flat_speed * 2.2)
-	var swing := clampf(flat_speed / run_speed, 0.0, 1.0)
-	for i in 2:
-		var side := -1.0 if i == 0 else 1.0
-		var phase := _walk_phase + (PI if i == 1 else 0.0)
-		var rest := Vector3(side * 0.24, -0.32 + sin(phase) * 0.05 * swing, -0.32 + cos(phase) * 0.14 * swing)
-		var world_rest := camera.global_transform * rest
-		var p := world_rest
-		if _reach_time[i] > 0.0:
-			_reach_time[i] -= delta
-			var k := sin(clampf(_reach_time[i] / 0.25, 0.0, 1.0) * PI)
-			p = world_rest.lerp(_reach_target[i], k)
-		_hands[i].pos = p
-		_hands[i].visual.global_transform = Transform3D(camera.global_basis, p)
+	_walk_phase += delta * (2.0 + Vector2(velocity.x, velocity.z).length() * 2.2)
+	for h in _hands:
+		h.visual.global_transform = Transform3D(camera.global_basis, h.pos)
 
 
-func _click() -> void:
+func _click(i: int) -> void:
 	var computer := get_node_or_null("../Computer")
 	if computer == null:
 		return
-	var from := camera.global_position
-	var dir := -camera.global_basis.z
-	var hit: Dictionary = computer.ray_key(from, dir, reach)
-	if hit.is_empty():
-		return
-	# Alternate hands, like tapping with left then right.
-	var i := _next_hand
-	_next_hand = 1 - _next_hand
-	_reach_target[i] = hit.point
-	_reach_time[i] = 0.25
-	computer.press_index(hit.index, _hands[i])
+	var hit: Dictionary = computer.ray_key(camera.global_position, -camera.global_basis.z, click_reach)
+	if not hit.is_empty():
+		computer.press_index(hit.index, _hands[i])
+
+
+# --- Collision helpers (same as the VR hands) -------------------------------
+
+func _sweep(from: Vector3, motion: Vector3):
+	if motion.length() < 0.00001:
+		return null
+	_query.transform = Transform3D(Basis.IDENTITY, from)
+	_query.motion = motion
+	var result := get_world_3d().direct_space_state.cast_motion(_query)
+	if result.is_empty() or result[0] >= 1.0:
+		return null
+	var safe_len := maxf(motion.length() * result[0] - 0.003, 0.0)
+	return from + motion.normalized() * safe_len
+
+
+func _overlaps(point: Vector3) -> bool:
+	_query.transform = Transform3D(Basis.IDENTITY, point)
+	_query.motion = Vector3.ZERO
+	return not get_world_3d().direct_space_state.intersect_shape(_query, 1).is_empty()
+
+
+func _place_hand(h: Hand, target: Vector3) -> void:
+	var eye := camera.global_position
+	var contact = _sweep(eye, target - eye)
+	if contact == null and _overlaps(target):
+		contact = eye
+	h.pos = target if contact == null else contact
+	h.touching = false
 
 
 func _build_hud() -> void:
@@ -137,7 +269,7 @@ func _build_hud() -> void:
 	cross.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	layer.add_child(cross)
 	_help = Label.new()
-	_help.text = "WASD move   Space jump   Shift run   Mouse look\nClick the computer's keys to type a room code, then JOIN\nEsc frees the mouse   F1 hides this"
+	_help.text = "WASD move   Space jump   Shift run   Mouse look\nHold left / right mouse: reach out with that hand. Grab the ground or a wall\nand move the mouse to swing yourself, let go to fly (like VR)\nClick the computer's keys to type a room code, then JOIN\nEsc frees the mouse   F1 hides this"
 	_help.add_theme_font_size_override("font_size", 16)
 	_help.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	_help.add_theme_constant_override("outline_size", 5)
