@@ -10,7 +10,7 @@ extends CharacterBody3D
 @export var hand_radius := 0.07          ## Size of each hand's collision sphere (m).
 @export var hand_offset := Vector3(0.0, -0.01, 0.03) ## Hand position relative to the controller pose.
 @export var max_arm_length := 1.5        ## Hands further than this from the head snap back.
-@export var gorilla_head_height := 0.85  ## Your in-game eye height (m). Lower = ground is closer to your hands.
+@export var gorilla_head_height := 0.6   ## Your in-game eye height (m). Lower = ground is closer to your hands.
 @export var jump_multiplier := 1.2       ## Extra boost when you let go.
 @export var max_jump_speed := 7.5        ## Speed cap for a launch (m/s).
 @export var min_launch_speed := 0.4      ## Slower than this on release and you just drop.
@@ -34,6 +34,8 @@ var _was_touching := false
 var _turn_ready := true
 var _height_calibrated := false
 var _tracked_frames := 0
+var _height_stick_ready := true
+const SETTINGS_PATH := "user://settings.cfg"
 var _spawn: Transform3D
 var _tap_sound: AudioStreamWAV
 
@@ -50,6 +52,7 @@ class Hand:
 
 func _ready() -> void:
 	_spawn = global_transform
+	_load_settings()
 	_sphere.radius = hand_radius
 	_query.shape = _sphere
 	_query.collision_mask = WORLD_MASK
@@ -78,6 +81,7 @@ func _physics_process(delta: float) -> void:
 		_try_calibrate_height()
 	_update_body_shape()
 	_snap_turn()
+	_height_stick()
 
 	var push := Vector3.ZERO
 	var touch_count := 0
@@ -315,15 +319,15 @@ func _make_tap_sound() -> AudioStreamWAV:
 # sit at gorilla_head_height. Stand up straight and press B or Y to redo it.
 
 func _try_calibrate_height() -> void:
-	var head := XRServer.get_tracker(&"head") as XRPositionalTracker
-	if head == null:
-		return
-	var pose := head.get_pose(&"default")
-	if pose == null or not pose.has_tracking_data:
-		return
-	# Wait about half a second so the headset has settled after start-up.
 	_tracked_frames += 1
-	if _tracked_frames >= 40:
+	var head := XRServer.get_tracker(&"head") as XRPositionalTracker
+	var tracked := false
+	if head:
+		var pose := head.get_pose(&"default")
+		tracked = pose != null and pose.has_tracking_data
+	# Wait about half a second for the headset to settle. If the head tracker
+	# can't be read for some reason, calibrate from the camera after 2 seconds.
+	if (tracked and _tracked_frames >= 40) or _tracked_frames >= 180:
 		_calibrate_height()
 
 
@@ -339,3 +343,33 @@ func _calibrate_height() -> void:
 func _on_button_pressed(button: String) -> void:
 	if button == "by_button":
 		_calibrate_height()
+
+
+# --- Height adjust (left thumbstick up/down) ------------------------------
+
+func _height_stick() -> void:
+	var stick := _hands[0].controller.get_vector2("primary")
+	if absf(stick.y) < 0.3:
+		_height_stick_ready = true
+		return
+	if not _height_stick_ready or absf(stick.y) < 0.75:
+		return
+	_height_stick_ready = false
+	var step := 0.05 * signf(stick.y)
+	gorilla_head_height = clampf(gorilla_head_height + step, 0.3, 1.8)
+	origin.position.y += step
+	_save_settings()
+	print("Gorilla height now %.2f m" % gorilla_head_height)
+
+
+func _load_settings() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(SETTINGS_PATH) == OK:
+		gorilla_head_height = cfg.get_value("player", "gorilla_head_height", gorilla_head_height)
+
+
+func _save_settings() -> void:
+	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS_PATH)
+	cfg.set_value("player", "gorilla_head_height", gorilla_head_height)
+	cfg.save(SETTINGS_PATH)
