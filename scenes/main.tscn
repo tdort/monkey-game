@@ -1,4 +1,4 @@
-[gd_scene load_steps=9 format=3]
+[gd_scene load_steps=10 format=3]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
 [ext_resource type="Script" path="res://scripts/level.gd" id="2_level"]
@@ -7,6 +7,7 @@
 [ext_resource type="Script" path="res://scripts/computer.gd" id="5_computer"]
 [ext_resource type="Script" path="res://scripts/remote_players.gd" id="6_remote"]
 [ext_resource type="Script" path="res://scripts/accessories.gd" id="7_acc"]
+[ext_resource type="Script" path="res://scripts/voice.gd" id="8_voice"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_body"]
 radius = 0.18
@@ -55,3 +56,6 @@ script = ExtResource("6_remote")
 [node name="Computer" type="Node3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -0.6)
 script = ExtResource("5_computer")
+
+[node name="Voice" type="Node" parent="."]
+script = ExtResource("8_voice")

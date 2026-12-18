@@ -103,6 +103,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		_help.visible = not _help.visible
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F:
 		toggle_ragdoll()
+	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_M and network:
+		network.set_mic_enabled(not network.mic_enabled)
 
 
 func _physics_process(delta: float) -> void:
@@ -357,7 +359,7 @@ func _build_hud() -> void:
 	cross.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	layer.add_child(cross)
 	_help = Label.new()
-	_help.text = "WASD move   Space jump   Shift run   Mouse look\nHold left / right mouse: reach out with that hand. Grab the ground or a wall\nand move the mouse to swing yourself, let go to fly (like VR). Swing a hand into someone to punch\nF ragdoll on/off\nClick the computer's keys to type a room code, then JOIN\nEsc frees the mouse   F1 hides this"
+	_help.text = "WASD move   Space jump   Shift run   Mouse look\nHold left / right mouse: reach out with that hand. Grab the ground or a wall\nand move the mouse to swing yourself, let go to fly (like VR). Swing a hand into someone to punch\nF ragdoll on/off   M mute / unmute mic\nClick the computer's keys to type a room code, then JOIN\nEsc frees the mouse   F1 hides this"
 	_help.add_theme_font_size_override("font_size", 16)
 	_help.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	_help.add_theme_constant_override("outline_size", 5)

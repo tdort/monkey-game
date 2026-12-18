@@ -10,6 +10,7 @@ signal states_received(list: Array)        ## [[id, 21 floats], ...]
 signal player_updated(info: Dictionary)    ## someone changed name, colour or accessory
 signal hit_received(from_id: int, v: Vector3)  ## someone punched you
 signal settings_changed
+signal voice_received(from_id: int, payload: PackedByteArray)  ## mu-law samples from someone talking
 
 const PROTOCOL_VERSION := 1
 const SEND_RATE := 20.0
@@ -28,6 +29,7 @@ var player_color := Color(0.35, 0.25, 0.2)
 var accessory := ""             # worn accessory id, "" = none
 var ragdoll_enabled := true     # B (VR) / F (PC) toggles ragdoll when this is on
 var comfort_enabled := true     # VR: darken the edges of your view when moving fast
+var mic_enabled := true         # open mic voice chat; MIC on the computer mutes
 var state := State.OFFLINE
 var my_id := -1
 var room := ""
@@ -123,6 +125,17 @@ func set_comfort_enabled(on: bool) -> void:
 	settings_changed.emit()
 
 
+func set_mic_enabled(on: bool) -> void:
+	mic_enabled = on
+	_save_profile()
+	settings_changed.emit()
+
+
+func send_voice(packet: PackedByteArray) -> void:
+	if state == State.IN_ROOM and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		_ws.send(packet, WebSocketPeer.WRITE_MODE_BINARY)
+
+
 func send_hit(target_id: int, v: Vector3) -> void:
 	if state == State.IN_ROOM:
 		_send({"t": "hit", "target": target_id, "v": [snappedf(v.x, 0.01), snappedf(v.y, 0.01), snappedf(v.z, 0.01)]})
@@ -186,8 +199,13 @@ func _process(delta: float) -> void:
 
 	while _ws.get_available_packet_count() > 0:
 		_since_rx = 0.0
-		var text := _ws.get_packet().get_string_from_utf8()
-		var msg = JSON.parse_string(text)
+		var pkt := _ws.get_packet()
+		if not _ws.was_string_packet():
+			# Voice: [1][sender id, 4 bytes LE][seq][mu-law samples]
+			if pkt.size() > 6 and pkt[0] == 1 and state == State.IN_ROOM:
+				voice_received.emit(pkt.decode_u32(1), pkt.slice(6))
+			continue
+		var msg = JSON.parse_string(pkt.get_string_from_utf8())
 		if msg is Dictionary:
 			_handle(msg)
 
@@ -317,6 +335,7 @@ func _load_profile() -> void:
 	accessory = cfg.get_value("profile", "accessory", "")
 	ragdoll_enabled = cfg.get_value("settings", "ragdoll", true)
 	comfort_enabled = cfg.get_value("settings", "comfort", true)
+	mic_enabled = cfg.get_value("settings", "mic", true)
 	if player_name.is_empty():
 		player_name = "MONKE%04d" % (randi() % 10000)
 		_save_profile()
@@ -330,4 +349,5 @@ func _save_profile() -> void:
 	cfg.set_value("profile", "accessory", accessory)
 	cfg.set_value("settings", "ragdoll", ragdoll_enabled)
 	cfg.set_value("settings", "comfort", comfort_enabled)
+	cfg.set_value("settings", "mic", mic_enabled)
 	cfg.save(SETTINGS_PATH)

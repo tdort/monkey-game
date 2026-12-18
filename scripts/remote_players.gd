@@ -18,6 +18,9 @@ class Avatar extends Node3D:
 	var has_target := false
 	var fur: StandardMaterial3D
 	var accessory_id := ""
+	var voice: AudioStreamPlayer3D
+	var voice_playback: AudioStreamGeneratorPlayback
+	var talk_time := 0.0
 
 	func setup(info: Dictionary) -> void:
 		var c: Array = info.get("color", [0.35, 0.25, 0.2])
@@ -58,7 +61,32 @@ class Avatar extends Node3D:
 		label.outline_size = 8
 		label.no_depth_test = false
 		add_child(label)
+		# Their voice comes out of their head.
+		voice = AudioStreamPlayer3D.new()
+		var gen := AudioStreamGenerator.new()
+		gen.mix_rate = 16000
+		gen.buffer_length = 0.5
+		voice.stream = gen
+		voice.unit_size = 3.0
+		voice.max_distance = 40.0
+		voice.volume_db = 4.0
+		head.add_child(voice)
 		visible = false
+
+	func push_voice(samples: PackedFloat32Array) -> void:
+		if not voice.playing:
+			voice.play()
+			voice_playback = voice.get_stream_playback()
+		if voice_playback == null:
+			return
+		if voice_playback.get_frames_available() < samples.size():
+			return  # too far behind: drop this packet rather than lag
+		var frames := PackedVector2Array()
+		frames.resize(samples.size())
+		for i in samples.size():
+			frames[i] = Vector2(samples[i], samples[i])
+		voice_playback.push_buffer(frames)
+		talk_time = 0.3
 
 	func apply_info(info: Dictionary, acc_lib: Node) -> void:
 		if info.has("name"):
@@ -100,6 +128,9 @@ class Avatar extends Node3D:
 	func update(delta: float) -> void:
 		if has_target:
 			_apply(1.0 - exp(-SMOOTHING * delta))
+		# Name turns green while they talk.
+		talk_time = maxf(talk_time - delta, 0.0)
+		label.modulate = Color(0.5, 1.0, 0.5) if talk_time > 0.0 else Color.WHITE
 
 	func _apply(w: float) -> void:
 		var parts: Array[Node3D] = [head, hands[0], hands[1]]
@@ -153,6 +184,11 @@ func _refresh_accessories() -> void:
 		var acc: String = a.accessory_id
 		a.accessory_id = "?"
 		a.apply_info({"acc": acc}, accessories)
+
+
+func play_voice(id: int, samples: PackedFloat32Array) -> void:
+	if _avatars.has(id):
+		_avatars[id].push_voice(samples)
 
 
 ## Ids of the gorillas you can see (for punching).
