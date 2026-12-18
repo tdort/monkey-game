@@ -12,12 +12,12 @@ extends CharacterBody3D
 @export var max_arm_length := 1.1        ## Hands further than this from the head are re-placed.
 @export var unstick_distance := 0.3      ## A stuck hand lets go if your real hand gets this far from it.
 @export var glitch_distance := 0.3       ## A controller jumping this far in one frame is a tracking glitch and is ignored.
-@export var max_push_speed := 8.0        ## Fastest your hands can move the body (m/s).
+@export var max_push_speed := 12.0       ## Fastest your hands can move the body (m/s).
 @export var gorilla_head_height := 0.6   ## Your in-game eye height (m). Lower = ground is closer to your hands.
 @export var min_head_height := 0.35      ## Lowest the left thumbstick can put you.
 @export var max_head_height := 1.0       ## Highest the left thumbstick can put you.
-@export var jump_multiplier := 1.1       ## Extra boost when you let go.
-@export var max_jump_speed := 6.5        ## Speed cap for a launch (m/s).
+@export var jump_multiplier := 1.3       ## Extra boost when you let go.
+@export var max_jump_speed := 8.5        ## Speed cap for a launch (m/s).
 @export var min_launch_speed := 0.5      ## Slower than this on release and you just drop.
 @export var gravity := 9.8
 @export var ground_friction := 10.0
