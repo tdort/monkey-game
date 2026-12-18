@@ -73,6 +73,11 @@ export/android/java_sdk_path = "$JAVA_DIR"
 export/android/shutdown_adb_on_exit = false
 EOF
 
+if [ -n "${SERVER_URL:-}" ]; then
+  echo "== Server address: ${SERVER_URL}"
+  sed -i "s|^const URL := .*|const URL := \"${SERVER_URL}\"|" "$ROOT/scripts/server_config.gd"
+fi
+
 echo "== Version ${VERSION_NAME} (code ${VERSION_CODE})"
 sed -i \
   -e "s/^version\/code=.*/version\/code=${VERSION_CODE}/" \

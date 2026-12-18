@@ -1,0 +1,247 @@
+extends Node
+## Talks to the Monkey Game server over WebSocket.
+## The computer calls join("F8V6S") / leave(); everything else is automatic.
+
+signal status_changed(text: String)
+signal room_changed(code: String)          ## "" when you leave
+signal player_joined(info: Dictionary)     ## {id, name, color}
+signal player_left(id: int)
+signal states_received(list: Array)        ## [[id, 21 floats], ...]
+
+const PROTOCOL_VERSION := 1
+const SEND_RATE := 20.0
+const CONNECT_TIMEOUT := 8.0
+const SETTINGS_PATH := "user://settings.cfg"
+
+enum State { OFFLINE, CONNECTING, CONNECTED, IN_ROOM }
+
+const ServerConfig := preload("res://scripts/server_config.gd")
+var server_url: String = ServerConfig.URL
+var player_name := ""
+var player_color := Color(0.35, 0.25, 0.2)
+var state := State.OFFLINE
+var my_id := -1
+var room := ""
+var player_count := 0
+var max_players := 10
+var status := "NOT CONNECTED"
+
+var _ws := WebSocketPeer.new()
+var _wanted_room := ""
+var _connect_time := 0.0
+var _send_timer := 0.0
+var _rejoin_tries := 0
+var _rejoin_timer := -1.0
+var _player: Node  # the local Player, for sending our pose
+
+const COLORS := [
+	Color(0.35, 0.25, 0.2), Color(0.55, 0.35, 0.2), Color(0.2, 0.2, 0.2),
+	Color(0.8, 0.2, 0.2), Color(0.95, 0.55, 0.1), Color(0.95, 0.85, 0.2),
+	Color(0.3, 0.7, 0.25), Color(0.2, 0.55, 0.9), Color(0.55, 0.3, 0.8),
+	Color(0.95, 0.5, 0.7), Color(0.9, 0.9, 0.9),
+]
+
+
+func _ready() -> void:
+	_player = get_node_or_null("../Player")
+	_load_profile()
+	_ws.inbound_buffer_size = 1 << 20
+	_ws.outbound_buffer_size = 1 << 18
+
+
+# --- Public ---------------------------------------------------------------
+
+func join(code: String) -> void:
+	code = code.strip_edges().to_upper()
+	if code.is_empty():
+		_set_status("TYPE A CODE FIRST")
+		return
+	if server_url.is_empty():
+		_set_status("NO SERVER SET")
+		return
+	_wanted_room = code
+	_rejoin_tries = 0
+	if state == State.OFFLINE:
+		_open()
+	elif state != State.CONNECTING:
+		_send_join()
+
+
+func leave() -> void:
+	_wanted_room = ""
+	_rejoin_timer = -1.0
+	if state == State.IN_ROOM or state == State.CONNECTED:
+		_send({"t": "leave"})
+	_ws.close()
+	_reset("NOT CONNECTED")
+
+
+func set_player_name(n: String) -> void:
+	player_name = n
+	_save_profile()
+
+
+func next_color() -> void:
+	var i := 0
+	for c in COLORS.size():
+		if COLORS[c].is_equal_approx(player_color):
+			i = c
+	player_color = COLORS[(i + 1) % COLORS.size()]
+	_save_profile()
+
+
+# --- Connection -----------------------------------------------------------
+
+func _open() -> void:
+	_ws = WebSocketPeer.new()
+	_ws.inbound_buffer_size = 1 << 20
+	_ws.outbound_buffer_size = 1 << 18
+	var err := _ws.connect_to_url(server_url)
+	if err != OK:
+		_reset("CAN'T REACH SERVER")
+		return
+	state = State.CONNECTING
+	_connect_time = 0.0
+	_set_status("CONNECTING...")
+
+
+func _process(delta: float) -> void:
+	if _rejoin_timer >= 0.0:
+		_rejoin_timer -= delta
+		if _rejoin_timer < 0.0 and not _wanted_room.is_empty():
+			_open()
+
+	if state == State.OFFLINE:
+		return
+	_ws.poll()
+	var ws_state := _ws.get_ready_state()
+
+	if state == State.CONNECTING:
+		_connect_time += delta
+		if ws_state == WebSocketPeer.STATE_OPEN:
+			state = State.CONNECTED
+			_set_status("CONNECTED")
+			_send_join()
+		elif ws_state == WebSocketPeer.STATE_CLOSED or _connect_time > CONNECT_TIMEOUT:
+			_ws.close()
+			_reset("CAN'T REACH SERVER")
+			return
+
+	if ws_state == WebSocketPeer.STATE_CLOSED and state != State.CONNECTING:
+		var was_in_room := state == State.IN_ROOM
+		_reset("DISCONNECTED")
+		if was_in_room and not _wanted_room.is_empty() and _rejoin_tries < 3:
+			_rejoin_tries += 1
+			_rejoin_timer = 2.0
+			_set_status("RECONNECTING...")
+		return
+
+	while _ws.get_available_packet_count() > 0:
+		var text := _ws.get_packet().get_string_from_utf8()
+		var msg = JSON.parse_string(text)
+		if msg is Dictionary:
+			_handle(msg)
+
+	if state == State.IN_ROOM:
+		_send_timer -= delta
+		if _send_timer <= 0.0:
+			_send_timer = 1.0 / SEND_RATE
+			_send_pose()
+
+
+func _handle(msg: Dictionary) -> void:
+	match str(msg.get("t", "")):
+		"hello":
+			my_id = int(msg.get("id", -1))
+		"joined_room":
+			state = State.IN_ROOM
+			room = str(msg.get("room", ""))
+			my_id = int(msg.get("you", my_id))
+			max_players = int(msg.get("max", 10))
+			_rejoin_tries = 0
+			room_changed.emit(room)
+			var players: Array = msg.get("players", [])
+			player_count = players.size()
+			for info in players:
+				if info is Dictionary and int(info.get("id", -1)) != my_id:
+					player_joined.emit(info)
+			_set_status(("CREATED " if msg.get("created", false) else "JOINED ") + room)
+		"player_joined":
+			player_count += 1
+			player_joined.emit(msg.get("player", {}))
+			_set_status("IN ROOM " + room)
+		"player_left":
+			player_count = maxi(player_count - 1, 1)
+			player_left.emit(int(msg.get("id", -1)))
+			_set_status("IN ROOM " + room)
+		"states":
+			states_received.emit(msg.get("p", []))
+		"left_room":
+			pass
+		"error":
+			_wanted_room = ""
+			_set_status(str(msg.get("msg", "ERROR")))
+
+
+func _send_join() -> void:
+	_send({
+		"t": "join", "v": PROTOCOL_VERSION, "room": _wanted_room, "name": player_name,
+		"color": [player_color.r, player_color.g, player_color.b],
+	})
+	_set_status("JOINING " + _wanted_room + "...")
+
+
+func _send_pose() -> void:
+	if _player == null:
+		return
+	var s: Array = []
+	_append_pose(s, _player.camera.global_transform)
+	for hand in _player._hands:
+		_append_pose(s, hand.visual.global_transform)
+	_send({"t": "state", "s": s})
+
+
+func _append_pose(s: Array, t: Transform3D) -> void:
+	var q := t.basis.get_rotation_quaternion()
+	s.append_array([snappedf(t.origin.x, 0.001), snappedf(t.origin.y, 0.001), snappedf(t.origin.z, 0.001),
+		snappedf(q.x, 0.001), snappedf(q.y, 0.001), snappedf(q.z, 0.001), snappedf(q.w, 0.001)])
+
+
+func _send(msg: Dictionary) -> void:
+	if _ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		_ws.send_text(JSON.stringify(msg))
+
+
+func _reset(text: String) -> void:
+	var had_room := not room.is_empty()
+	state = State.OFFLINE
+	room = ""
+	player_count = 0
+	if had_room:
+		room_changed.emit("")
+	_set_status(text)
+
+
+func _set_status(text: String) -> void:
+	status = text
+	status_changed.emit(text)
+
+
+# --- Saved name and colour ------------------------------------------------
+
+func _load_profile() -> void:
+	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS_PATH)
+	player_name = cfg.get_value("profile", "name", "")
+	player_color = cfg.get_value("profile", "color", COLORS[randi() % COLORS.size()])
+	if player_name.is_empty():
+		player_name = "MONKE%04d" % (randi() % 10000)
+		_save_profile()
+
+
+func _save_profile() -> void:
+	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS_PATH)
+	cfg.set_value("profile", "name", player_name)
+	cfg.set_value("profile", "color", player_color)
+	cfg.save(SETTINGS_PATH)

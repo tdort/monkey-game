@@ -1,8 +1,11 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene load_steps=8 format=3]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
 [ext_resource type="Script" path="res://scripts/level.gd" id="2_level"]
 [ext_resource type="Script" path="res://scripts/player.gd" id="3_player"]
+[ext_resource type="Script" path="res://scripts/network.gd" id="4_network"]
+[ext_resource type="Script" path="res://scripts/computer.gd" id="5_computer"]
+[ext_resource type="Script" path="res://scripts/remote_players.gd" id="6_remote"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_body"]
 radius = 0.18
@@ -38,3 +41,13 @@ tracker = &"left_hand"
 [node name="RightController" type="XRController3D" parent="Player/XROrigin3D"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.25, 1.1, -0.3)
 tracker = &"right_hand"
+
+[node name="Network" type="Node" parent="."]
+script = ExtResource("4_network")
+
+[node name="RemotePlayers" type="Node3D" parent="."]
+script = ExtResource("6_remote")
+
+[node name="Computer" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -0.6)
+script = ExtResource("5_computer")
