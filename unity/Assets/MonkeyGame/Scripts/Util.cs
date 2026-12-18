@@ -1,0 +1,359 @@
+// Shared helpers for the Unity version of Monkey Game.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
+using UnityEngine;
+
+namespace MonkeyGame
+{
+    /// <summary>Server address. GitHub Actions fills this in from the SERVER_URL variable.</summary>
+    public static class ServerConfig
+    {
+        public const string Url = "";
+        public const int ProtocolVersion = 1;
+    }
+
+    /// <summary>
+    /// The Godot version and the server use Godot coordinates (right-handed, -Z forward).
+    /// Unity is left-handed with +Z forward, so we mirror Z. The map, player poses
+    /// and everything on the wire are converted with these.
+    /// </summary>
+    public static class Coords
+    {
+        public static Vector3 FromGodot(Vector3 v) { return new Vector3(v.x, v.y, -v.z); }
+        public static Vector3 ToGodot(Vector3 v) { return new Vector3(v.x, v.y, -v.z); }
+        public static Quaternion FromGodot(Quaternion q) { return new Quaternion(-q.x, -q.y, q.z, q.w); }
+        public static Quaternion ToGodot(Quaternion q) { return new Quaternion(-q.x, -q.y, q.z, q.w); }
+    }
+
+    /// <summary>Settings and profile saved on the device (same meaning as the Godot version).</summary>
+    public static class GameSettings
+    {
+        public static readonly Color[] Colors =
+        {
+            new Color(0.35f, 0.25f, 0.2f), new Color(0.55f, 0.35f, 0.2f), new Color(0.2f, 0.2f, 0.2f),
+            new Color(0.8f, 0.2f, 0.2f), new Color(0.95f, 0.55f, 0.1f), new Color(0.95f, 0.85f, 0.2f),
+            new Color(0.3f, 0.7f, 0.25f), new Color(0.2f, 0.55f, 0.9f), new Color(0.55f, 0.3f, 0.8f),
+            new Color(0.95f, 0.5f, 0.7f), new Color(0.9f, 0.9f, 0.9f),
+        };
+
+        public static event Action Changed;
+
+        public static string Name
+        {
+            get
+            {
+                string n = PlayerPrefs.GetString("name", "");
+                if (n.Length == 0)
+                {
+                    n = "MONKE" + UnityEngine.Random.Range(0, 10000).ToString("0000");
+                    PlayerPrefs.SetString("name", n);
+                }
+                return n;
+            }
+            set { PlayerPrefs.SetString("name", value); PlayerPrefs.Save(); Fire(); }
+        }
+
+        public static int ColorIndex
+        {
+            get
+            {
+                if (!PlayerPrefs.HasKey("color")) PlayerPrefs.SetInt("color", UnityEngine.Random.Range(0, Colors.Length));
+                return Mathf.Clamp(PlayerPrefs.GetInt("color"), 0, Colors.Length - 1);
+            }
+            set { PlayerPrefs.SetInt("color", value % Colors.Length); PlayerPrefs.Save(); Fire(); }
+        }
+
+        public static Color FurColor { get { return Colors[ColorIndex]; } }
+
+        public static bool Mic
+        {
+            get { return PlayerPrefs.GetInt("mic", 1) == 1; }
+            set { PlayerPrefs.SetInt("mic", value ? 1 : 0); PlayerPrefs.Save(); Fire(); }
+        }
+
+        public static float HeadHeight
+        {
+            get { return Mathf.Clamp(PlayerPrefs.GetFloat("head_height", 0.6f), 0.35f, 1.0f); }
+            set { PlayerPrefs.SetFloat("head_height", Mathf.Clamp(value, 0.35f, 1.0f)); PlayerPrefs.Save(); }
+        }
+
+        static void Fire() { if (Changed != null) Changed(); }
+    }
+
+    /// <summary>Small JSON reader/writer: objects are Dictionary&lt;string, object&gt;,
+    /// arrays are List&lt;object&gt;, numbers are double.</summary>
+    public static class Json
+    {
+        public static object Parse(string s)
+        {
+            int i = 0;
+            try
+            {
+                object v = Value(s, ref i);
+                return v;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        static void Ws(string s, ref int i) { while (i < s.Length && char.IsWhiteSpace(s[i])) i++; }
+
+        static object Value(string s, ref int i)
+        {
+            Ws(s, ref i);
+            char c = s[i];
+            if (c == '{')
+            {
+                var d = new Dictionary<string, object>();
+                i++;
+                Ws(s, ref i);
+                if (s[i] == '}') { i++; return d; }
+                while (true)
+                {
+                    Ws(s, ref i);
+                    string k = Str(s, ref i);
+                    Ws(s, ref i);
+                    i++; // :
+                    d[k] = Value(s, ref i);
+                    Ws(s, ref i);
+                    if (s[i] == ',') { i++; continue; }
+                    i++; // }
+                    return d;
+                }
+            }
+            if (c == '[')
+            {
+                var l = new List<object>();
+                i++;
+                Ws(s, ref i);
+                if (s[i] == ']') { i++; return l; }
+                while (true)
+                {
+                    l.Add(Value(s, ref i));
+                    Ws(s, ref i);
+                    if (s[i] == ',') { i++; continue; }
+                    i++; // ]
+                    return l;
+                }
+            }
+            if (c == '"') return Str(s, ref i);
+            if (s.Substring(i).StartsWith("true")) { i += 4; return true; }
+            if (s.Substring(i).StartsWith("false")) { i += 5; return false; }
+            if (s.Substring(i).StartsWith("null")) { i += 4; return null; }
+            int start = i;
+            while (i < s.Length && "+-0123456789.eE".IndexOf(s[i]) >= 0) i++;
+            return double.Parse(s.Substring(start, i - start), CultureInfo.InvariantCulture);
+        }
+
+        static string Str(string s, ref int i)
+        {
+            var sb = new StringBuilder();
+            i++; // opening quote
+            while (s[i] != '"')
+            {
+                char c = s[i++];
+                if (c == '\\')
+                {
+                    char e = s[i++];
+                    switch (e)
+                    {
+                        case 'n': sb.Append('\n'); break;
+                        case 't': sb.Append('\t'); break;
+                        case 'r': sb.Append('\r'); break;
+                        case 'b': sb.Append('\b'); break;
+                        case 'f': sb.Append('\f'); break;
+                        case 'u':
+                            sb.Append((char)Convert.ToInt32(s.Substring(i, 4), 16));
+                            i += 4;
+                            break;
+                        default: sb.Append(e); break;
+                    }
+                }
+                else sb.Append(c);
+            }
+            i++; // closing quote
+            return sb.ToString();
+        }
+
+        public static string Write(object o)
+        {
+            var sb = new StringBuilder();
+            Write(sb, o);
+            return sb.ToString();
+        }
+
+        static void Write(StringBuilder sb, object o)
+        {
+            if (o == null) { sb.Append("null"); return; }
+            if (o is string) { WriteStr(sb, (string)o); return; }
+            if (o is bool) { sb.Append((bool)o ? "true" : "false"); return; }
+            if (o is int || o is long) { sb.Append(Convert.ToInt64(o).ToString(CultureInfo.InvariantCulture)); return; }
+            if (o is float || o is double)
+            {
+                double d = Convert.ToDouble(o);
+                if (double.IsNaN(d) || double.IsInfinity(d)) d = 0;
+                sb.Append(Math.Round(d, 3).ToString("R", CultureInfo.InvariantCulture));
+                return;
+            }
+            var dict = o as IDictionary<string, object>;
+            if (dict != null)
+            {
+                sb.Append('{');
+                bool first = true;
+                foreach (var kv in dict)
+                {
+                    if (!first) sb.Append(',');
+                    first = false;
+                    WriteStr(sb, kv.Key);
+                    sb.Append(':');
+                    Write(sb, kv.Value);
+                }
+                sb.Append('}');
+                return;
+            }
+            var list = o as System.Collections.IEnumerable;
+            if (list != null)
+            {
+                sb.Append('[');
+                bool first = true;
+                foreach (var v in list)
+                {
+                    if (!first) sb.Append(',');
+                    first = false;
+                    Write(sb, v);
+                }
+                sb.Append(']');
+                return;
+            }
+            WriteStr(sb, o.ToString());
+        }
+
+        static void WriteStr(StringBuilder sb, string s)
+        {
+            sb.Append('"');
+            foreach (char c in s)
+            {
+                if (c == '"') sb.Append("\\\"");
+                else if (c == '\\') sb.Append("\\\\");
+                else if (c == '\n') sb.Append("\\n");
+                else if (c < 32) sb.Append("\\u").Append(((int)c).ToString("x4"));
+                else sb.Append(c);
+            }
+            sb.Append('"');
+        }
+
+        // Convenience getters
+        public static double Num(object o, double fallback = 0)
+        {
+            if (o is double) return (double)o;
+            if (o is int) return (int)o;
+            return fallback;
+        }
+
+        public static string Text(IDictionary<string, object> d, string key, string fallback = "")
+        {
+            object v;
+            return d != null && d.TryGetValue(key, out v) && v is string ? (string)v : fallback;
+        }
+
+        public static double Num(IDictionary<string, object> d, string key, double fallback = 0)
+        {
+            object v;
+            return d != null && d.TryGetValue(key, out v) ? Num(v, fallback) : fallback;
+        }
+    }
+
+    /// <summary>Builds simple materials and meshes in code (no asset files).</summary>
+    public static class Art
+    {
+        static Font _font;
+        static Material _textMat;
+
+        public static Material Solid(Color c, Color? emission = null)
+        {
+            var m = new Material(Shader.Find("MonkeyGame/Color"));
+            m.SetColor("_Color", c);
+            m.SetColor("_Emission", emission.HasValue ? emission.Value : Color.black);
+            return m;
+        }
+
+        public static Font Font
+        {
+            get
+            {
+                if (_font == null) _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+                return _font;
+            }
+        }
+
+        /// <summary>World-space text. height = size of one line in metres.</summary>
+        public static TextMesh Text(Transform parent, string text, float height, Color color, TextAnchor anchor = TextAnchor.MiddleCenter)
+        {
+            var go = new GameObject("Text");
+            go.transform.SetParent(parent, false);
+            var tm = go.AddComponent<TextMesh>();
+            tm.font = Font;
+            tm.fontSize = 64;
+            tm.characterSize = height * 10f / 64f * 1.6f;
+            tm.anchor = anchor;
+            tm.alignment = anchor == TextAnchor.UpperLeft || anchor == TextAnchor.MiddleLeft ? TextAlignment.Left : TextAlignment.Center;
+            tm.color = color;
+            tm.text = text;
+            if (_textMat == null)
+            {
+                _textMat = new Material(Shader.Find("MonkeyGame/Text"));
+                _textMat.mainTexture = Font.material.mainTexture;
+            }
+            go.GetComponent<MeshRenderer>().sharedMaterial = _textMat;
+            return tm;
+        }
+
+        public static GameObject Sphere(Transform parent, float radius, Material mat, Vector3 localPos, Vector3 scale)
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            UnityEngine.Object.Destroy(go.GetComponent<Collider>());
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPos;
+            go.transform.localScale = Vector3.Scale(scale, Vector3.one * radius * 2f);
+            go.GetComponent<MeshRenderer>().sharedMaterial = mat;
+            return go;
+        }
+
+        /// <summary>A cylinder (or cone) mesh with separate top and bottom radius, centred on the origin.</summary>
+        public static Mesh Cylinder(float top, float bottom, float height, int sides = 10)
+        {
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+            float h = height * 0.5f;
+            for (int i = 0; i < sides; i++)
+            {
+                float a0 = Mathf.PI * 2f * i / sides, a1 = Mathf.PI * 2f * (i + 1) / sides;
+                Vector3 b0 = new Vector3(Mathf.Cos(a0) * bottom, -h, Mathf.Sin(a0) * bottom);
+                Vector3 b1 = new Vector3(Mathf.Cos(a1) * bottom, -h, Mathf.Sin(a1) * bottom);
+                Vector3 t0 = new Vector3(Mathf.Cos(a0) * top, h, Mathf.Sin(a0) * top);
+                Vector3 t1 = new Vector3(Mathf.Cos(a1) * top, h, Mathf.Sin(a1) * top);
+                int v = verts.Count;
+                verts.Add(b0); verts.Add(b1); verts.Add(t1); verts.Add(t0);
+                tris.Add(v); tris.Add(v + 2); tris.Add(v + 1);
+                tris.Add(v); tris.Add(v + 3); tris.Add(v + 2);
+                // caps
+                v = verts.Count;
+                verts.Add(new Vector3(0, h, 0)); verts.Add(t0); verts.Add(t1);
+                tris.Add(v); tris.Add(v + 2); tris.Add(v + 1);
+                v = verts.Count;
+                verts.Add(new Vector3(0, -h, 0)); verts.Add(b0); verts.Add(b1);
+                tris.Add(v); tris.Add(v + 1); tris.Add(v + 2);
+            }
+            var m = new Mesh();
+            m.SetVertices(verts);
+            m.SetTriangles(tris, 0);
+            m.RecalculateNormals();
+            m.RecalculateBounds();
+            return m;
+        }
+    }
+}
