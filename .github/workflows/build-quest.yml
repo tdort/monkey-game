@@ -36,7 +36,7 @@ concurrency:
 env:
   GODOT_VERSION: "4.7.2"
   VENDORS_VERSION: "5.2.1"
-  UNITY_EDITOR_VERSION: "6000.0.87f1"
+  UNITY_EDITOR_VERSION: "6000.3.31f1"
 
 jobs:
   version:
@@ -200,7 +200,7 @@ jobs:
           projectPath: unity
           unityVersion: ${{ env.UNITY_EDITOR_VERSION }}
           targetPlatform: Android
-          containerRegistryImageVersion: "4"   # Unity 6000.0.87f1 images exist only as version 4
+          containerRegistryImageVersion: "4"   # Unity 6000.3.31f1 images exist only as version 4
           buildMethod: MonkeyGame.EditorTools.BuildScript.BuildAndroid
           versioning: None
           customParameters: -versionName ${{ needs.version.outputs.vname }} -versionCode ${{ github.run_number }} -outputPath /github/workspace/build/unity/MonkeyGame-Unity.apk
