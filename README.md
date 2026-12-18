@@ -19,6 +19,28 @@ screen is turned off in `project.godot`.
 | Reset height | Stand up straight and press **B** or **Y** |
 | Respawn | Automatic if you fall off the map |
 
+## Playing together
+
+There's a computer in front of where you spawn. Tap its keys with your hands, like in
+Gorilla Tag:
+
+1. Type a room code (for example `F8V6S`) and tap **JOIN**.
+2. If nobody is using that code yet, you get a new room. Anyone who types the same code
+   joins you (up to 10 players).
+3. **NAME** lets you type your name, **COLOR** changes your fur, **DEL** deletes a letter,
+   **LEAVE** leaves the room.
+
+The rooms run on the Monkey Game server, which lives in the private `monkey-game-gs` repo.
+To tell the game where your server is:
+
+1. Run the server and put it behind Cloudflare (see that repo's README). You'll get an
+   address like `wss://monkey.yourdomain.com`.
+2. In this repo on GitHub, go to **Settings → Secrets and variables → Actions → Variables**
+   and add a variable named `SERVER_URL` with that address.
+3. Push something, or run the workflow. Every build after that connects to your server.
+
+Until `SERVER_URL` is set, the computer shows **NO SERVER SET**.
+
 ## Getting the APK
 
 GitHub Actions builds the APK (`.github/workflows/build-quest.yml`, about 5 minutes).
@@ -90,13 +112,16 @@ downloads it automatically).
 | `scripts/player.gd` | The arm locomotion. Speed, jump strength, hand size and `gorilla_head_height` (0.6 m) are exported variables at the top |
 | `scripts/level.gd` | Builds the forest map out of boxes and cylinders. Change `map_seed` for a different layout |
 | `scripts/main.gd` | Starts OpenXR and sets up the lighting |
+| `scripts/computer.gd` | The in-game computer and its keyboard |
+| `scripts/network.gd` | WebSocket connection to the server |
+| `scripts/remote_players.gd` | Draws the other players' gorillas |
+| `scripts/server_config.gd` | The server address (GitHub fills it in from `SERVER_URL`) |
 | `scenes/main.tscn` | The main scene: player rig, controllers and level |
 | `export_presets.cfg` | Android/Quest export settings |
 | `tools/build_apk.sh` | Downloads Godot and the Quest plugin, then exports the APK |
 
 ## Ideas for next steps
 
-- Tag mode: bots first, then online multiplayer (Godot has ENet and WebRTC
-  built in; you'll need a small server).
+- Tag mode: whoever is "it" tags others by touching them.
 - Real models for the map and a gorilla body that other players can see.
 - Settings for turn style (smooth or snap) and player height.
