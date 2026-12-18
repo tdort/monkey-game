@@ -15,7 +15,7 @@ screen is turned off in `project.godot`.
 | Jump | Swing your arms down and back hard, then let go |
 | Climb | Pull down on branches and tree trunks, hand over hand |
 | Turn | Right thumbstick left/right (45° snap turn) |
-| Higher / lower | Left thumbstick up/down (5 cm steps, remembered) |
+| Higher / lower | Left thumbstick up/down (5 cm steps between 0.35 m and 1.0 m, remembered; a strong buzz means you hit the limit) |
 | Reset height | Stand up straight and press **B** or **Y** |
 | Respawn | Automatic if you fall off the map |
 
