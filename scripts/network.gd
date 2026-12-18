@@ -11,6 +11,9 @@ signal states_received(list: Array)        ## [[id, 21 floats], ...]
 const PROTOCOL_VERSION := 1
 const SEND_RATE := 20.0
 const CONNECT_TIMEOUT := 8.0
+const HEARTBEAT_INTERVAL := 5.0   # ping the server this often, so Cloudflare never sees an idle connection
+const DEAD_AFTER := 15.0          # nothing heard from the server for this long = connection is dead
+const MAX_REJOIN_TRIES := 10      # reconnect attempts after a drop (1, 2, 4, 8, 15, 15... s apart)
 const SETTINGS_PATH := "user://settings.cfg"
 
 enum State { OFFLINE, CONNECTING, CONNECTED, IN_ROOM }
@@ -32,6 +35,9 @@ var _connect_time := 0.0
 var _send_timer := 0.0
 var _rejoin_tries := 0
 var _rejoin_timer := -1.0
+var _heartbeat_timer := 0.0
+var _since_rx := 0.0
+var _had_room := false  # only auto-reconnect to a room we were actually in
 var _player: Node  # the local Player, for sending our pose
 
 const COLORS := [
@@ -61,6 +67,7 @@ func join(code: String) -> void:
 		return
 	_wanted_room = code
 	_rejoin_tries = 0
+	_had_room = false
 	if state == State.OFFLINE:
 		_open()
 	elif state != State.CONNECTING:
@@ -120,33 +127,60 @@ func _process(delta: float) -> void:
 		_connect_time += delta
 		if ws_state == WebSocketPeer.STATE_OPEN:
 			state = State.CONNECTED
+			_since_rx = 0.0
+			_heartbeat_timer = HEARTBEAT_INTERVAL
 			_set_status("CONNECTED")
 			_send_join()
 		elif ws_state == WebSocketPeer.STATE_CLOSED or _connect_time > CONNECT_TIMEOUT:
 			_ws.close()
-			_reset("CAN'T REACH SERVER")
+			_connection_lost("CAN'T REACH SERVER")
 			return
 
-	if ws_state == WebSocketPeer.STATE_CLOSED and state != State.CONNECTING:
-		var was_in_room := state == State.IN_ROOM
-		_reset("DISCONNECTED")
-		if was_in_room and not _wanted_room.is_empty() and _rejoin_tries < 3:
-			_rejoin_tries += 1
-			_rejoin_timer = 2.0
-			_set_status("RECONNECTING...")
-		return
+	if state == State.CONNECTED or state == State.IN_ROOM:
+		_since_rx += delta
+		if ws_state == WebSocketPeer.STATE_CLOSED:
+			_connection_lost("DISCONNECTED")
+			return
+		if _since_rx > DEAD_AFTER:
+			# The socket looks open but nothing arrives (Wi-Fi drop, Cloudflare restart).
+			_ws.close()
+			_connection_lost("CONNECTION LOST")
+			return
 
 	while _ws.get_available_packet_count() > 0:
+		_since_rx = 0.0
 		var text := _ws.get_packet().get_string_from_utf8()
 		var msg = JSON.parse_string(text)
 		if msg is Dictionary:
 			_handle(msg)
+
+	if state == State.CONNECTED or state == State.IN_ROOM:
+		_heartbeat_timer -= delta
+		if _heartbeat_timer <= 0.0:
+			_heartbeat_timer = HEARTBEAT_INTERVAL
+			_send({"t": "ping"})
 
 	if state == State.IN_ROOM:
 		_send_timer -= delta
 		if _send_timer <= 0.0:
 			_send_timer = 1.0 / SEND_RATE
 			_send_pose()
+
+
+func _connection_lost(text: String) -> void:
+	## Drop to offline, then keep trying to get back into the room we wanted.
+	_reset(text)
+	if _wanted_room.is_empty() or not _had_room:
+		_wanted_room = ""
+		return
+	if _rejoin_tries >= MAX_REJOIN_TRIES:
+		_wanted_room = ""
+		_set_status(text + " - TAP JOIN TO RETRY")
+		return
+	var delay := minf(pow(2.0, _rejoin_tries), 15.0)
+	_rejoin_tries += 1
+	_rejoin_timer = delay
+	_set_status("RECONNECTING... (%d)" % _rejoin_tries)
 
 
 func _handle(msg: Dictionary) -> void:
@@ -159,6 +193,7 @@ func _handle(msg: Dictionary) -> void:
 			my_id = int(msg.get("you", my_id))
 			max_players = int(msg.get("max", 10))
 			_rejoin_tries = 0
+			_had_room = true
 			room_changed.emit(room)
 			var players: Array = msg.get("players", [])
 			player_count = players.size()
@@ -179,8 +214,10 @@ func _handle(msg: Dictionary) -> void:
 		"left_room":
 			pass
 		"error":
+			# Room full, bad code, etc. Nothing to stay connected for.
 			_wanted_room = ""
-			_set_status(str(msg.get("msg", "ERROR")))
+			_ws.close()
+			_reset(str(msg.get("msg", "ERROR")))
 
 
 func _send_join() -> void:
