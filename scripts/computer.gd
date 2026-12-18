@@ -50,6 +50,8 @@ func _ready() -> void:
 func _physics_process(_delta: float) -> void:
 	for i in player._hands.size():
 		var hand = player._hands[i]
+		if hand.controller == null:
+			continue  # PC players press keys by clicking, not by touching
 		var local: Vector3 = to_local(hand.pos)
 		var key := _key_at(local)
 		var in_zone := key >= 0
@@ -125,8 +127,35 @@ func _press(k: Dictionary, hand) -> void:
 		mesh.position.y = DESK_TOP)
 	_click.pitch_scale = randf_range(0.95, 1.1)
 	_click.play()
-	hand.controller.trigger_haptic_pulse(&"haptic", 0.0, 0.35, 0.04, 0.0)
+	if hand != null and hand.controller != null:
+		hand.controller.trigger_haptic_pulse(&"haptic", 0.0, 0.35, 0.04, 0.0)
 	_refresh()
+
+
+# --- Mouse clicks (PC players) --------------------------------------------
+
+func ray_key(from: Vector3, dir: Vector3, max_dist: float) -> Dictionary:
+	## Which key a ray from a PC player's eye hits: {index, point} or {}.
+	var lf := to_local(from)
+	var ld := (global_basis.inverse() * dir).normalized()
+	var top := DESK_TOP + 0.0125
+	if ld.y >= -0.0001:
+		return {}
+	var t := (top - lf.y) / ld.y
+	if t < 0.0 or t > max_dist:
+		return {}
+	var hit := lf + ld * t
+	for i in _keys.size():
+		var k: Dictionary = _keys[i]
+		var half: Vector2 = k.size * 0.5
+		if absf(hit.x - k.pos.x) < half.x and absf(hit.z - k.pos.z) < half.y:
+			return {"index": i, "point": to_global(hit)}
+	return {}
+
+
+func press_index(i: int, hand) -> void:
+	if i >= 0 and i < _keys.size():
+		_press(_keys[i], hand)
 
 
 func _commit_name() -> void:

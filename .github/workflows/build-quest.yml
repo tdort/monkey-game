@@ -78,7 +78,11 @@ jobs:
             git log --no-merges --format='- %s' $RANGE | grep -v -e '\[skip ci\]' -e '^- README' || echo "- No code changes"
             echo
             echo "## Install"
-            echo "Download \`MonkeyGame.apk\` below and sideload it with SideQuest or \`adb install -r MonkeyGame.apk\` (see the README)."
+            echo "- **Quest:** download \`MonkeyGame.apk\` and sideload it with SideQuest or \`adb install -r MonkeyGame.apk\`."
+            echo "- **PC (Windows):** download \`MonkeyGame-PC-Windows.zip\`, unzip, run \`MonkeyGame.exe\`."
+            echo "- **PC (Linux):** download \`MonkeyGame-PC-Linux.zip\`, unzip, run \`MonkeyGame.x86_64\`."
+            echo
+            echo "PC and Quest players can join the same rooms."
             echo
             echo "<sub>Built from ${GITHUB_SHA}</sub>"
           } > release_notes.md
@@ -102,7 +106,7 @@ jobs:
           path: |
             ~/.cache/monkeygame
             ~/.local/share/godot/export_templates
-          key: godot-${{ env.GODOT_VERSION }}-vendors-${{ env.VENDORS_VERSION }}
+          key: godot-${{ env.GODOT_VERSION }}-vendors-${{ env.VENDORS_VERSION }}-desktop
 
       - name: Cache Gradle
         uses: actions/cache@v4
@@ -123,7 +127,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.ver.outputs.name }}
-          path: build/MonkeyGame.apk
+          path: |
+            build/MonkeyGame.apk
+            build/MonkeyGame-PC-Windows.zip
+            build/MonkeyGame-PC-Linux.zip
           if-no-files-found: error
 
       - name: Publish GitHub release
@@ -136,7 +143,10 @@ jobs:
           prerelease: ${{ steps.ver.outputs.pre }}
           make_latest: ${{ steps.ver.outputs.pre == 'false' }}
           body_path: release_notes.md
-          files: build/MonkeyGame.apk
+          files: |
+            build/MonkeyGame.apk
+            build/MonkeyGame-PC-Windows.zip
+            build/MonkeyGame-PC-Linux.zip
 
       - name: Start next version (after a release)
         if: steps.ver.outputs.pre == 'false' && github.event_name != 'pull_request'

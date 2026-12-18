@@ -15,9 +15,12 @@ func _ready() -> void:
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 		get_viewport().use_xr = true
 		xr_interface.session_begun.connect(_on_session_begun)
-	else:
+	elif has_node("Player/XROrigin3D"):
 		push_warning("OpenXR not available. Running without a headset (desktop preview only).")
 		_add_desktop_camera()
+	else:
+		# PC client: the PC player has its own camera.
+		Engine.physics_ticks_per_second = 60
 
 
 func _on_session_begun() -> void:

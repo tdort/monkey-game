@@ -1,0 +1,44 @@
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
+[ext_resource type="Script" path="res://scripts/level.gd" id="2_level"]
+[ext_resource type="Script" path="res://scripts/pc_player.gd" id="3_player"]
+[ext_resource type="Script" path="res://scripts/network.gd" id="4_network"]
+[ext_resource type="Script" path="res://scripts/computer.gd" id="5_computer"]
+[ext_resource type="Script" path="res://scripts/remote_players.gd" id="6_remote"]
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_body"]
+radius = 0.18
+height = 0.7
+
+[node name="Main" type="Node3D"]
+script = ExtResource("1_main")
+
+[node name="Level" type="Node3D" parent="."]
+script = ExtResource("2_level")
+
+[node name="Player" type="CharacterBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 2)
+collision_layer = 2
+collision_mask = 1
+script = ExtResource("3_player")
+
+[node name="BodyShape" type="CollisionShape3D" parent="Player"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.35, 0)
+shape = SubResource("CapsuleShape3D_body")
+
+[node name="Camera3D" type="Camera3D" parent="Player"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.6, 0)
+near = 0.05
+far = 300.0
+fov = 80.0
+
+[node name="Network" type="Node" parent="."]
+script = ExtResource("4_network")
+
+[node name="RemotePlayers" type="Node3D" parent="."]
+script = ExtResource("6_remote")
+
+[node name="Computer" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -0.6)
+script = ExtResource("5_computer")

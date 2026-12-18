@@ -19,6 +19,22 @@ screen is turned off in `project.godot`.
 | Reset height | Stand up straight and press **B** or **Y** |
 | Respawn | Automatic if you fall off the map |
 
+## Playing on PC
+
+There's also a PC version, so friends without a headset can play with Quest players in
+the same rooms. Get `MonkeyGame-PC-Windows.zip` (or `-Linux.zip`) from Releases, unzip
+it and run `MonkeyGame.exe`. Windows may warn that the app is unrecognised; choose
+**More info → Run anyway**.
+
+| Action | PC controls |
+|---|---|
+| Move | WASD or arrow keys (Shift to run) |
+| Jump | Space |
+| Look | Mouse |
+| Type on the computer | Walk up to it and click its keys |
+| Free the mouse | Esc (click to grab it again) |
+| Hide the help text | F1 |
+
 ## Playing together
 
 There's a computer in front of where you spawn. Tap its keys with your hands, like in

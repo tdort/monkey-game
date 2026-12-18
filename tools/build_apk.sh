@@ -36,10 +36,13 @@ if [ ! -x "$GODOT_BIN" ]; then
 fi
 
 echo "== Android export templates"
-if [ ! -f "$TEMPLATE_DIR/android_source.zip" ]; then
+if [ ! -f "$TEMPLATE_DIR/android_source.zip" ] || [ ! -f "$TEMPLATE_DIR/windows_release_x86_64.exe" ]; then
   mkdir -p "$TEMPLATE_DIR"
   curl -fsSL -o "$CACHE/templates.tpz" "$RELEASES/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
-  unzip -o -q -j "$CACHE/templates.tpz" 'templates/android_*' 'templates/version.txt' -d "$TEMPLATE_DIR"
+  unzip -o -q -j "$CACHE/templates.tpz" 'templates/android_*' 'templates/version.txt' \
+    'templates/windows_release_x86_64.exe' 'templates/windows_release_x86_64_console.exe' \
+    'templates/windows_debug_x86_64.exe' 'templates/windows_debug_x86_64_console.exe' \
+    'templates/linux_release.x86_64' 'templates/linux_debug.x86_64' -d "$TEMPLATE_DIR"
   rm "$CACHE/templates.tpz"
 fi
 
@@ -105,4 +108,17 @@ if [ ! -s build/MonkeyGame.apk ]; then
   exit 1
 fi
 ls -la build/MonkeyGame.apk
-echo "Done: build/MonkeyGame.apk"
+
+echo "== Export PC client (Windows + Linux)"
+mkdir -p build/pc
+rm -f build/pc/*
+"$GODOT_BIN" --headless --export-release "PC Windows" "$ROOT/build/pc/MonkeyGame.exe" || echo "(export exited with $?)"
+"$GODOT_BIN" --headless --export-release "PC Linux" "$ROOT/build/pc/MonkeyGame.x86_64" || echo "(export exited with $?)"
+for f in build/pc/MonkeyGame.exe build/pc/MonkeyGame.x86_64; do
+  if [ ! -s "$f" ]; then echo "PC export failed: $f missing" >&2; exit 1; fi
+done
+(cd build/pc && rm -f ../MonkeyGame-PC-Windows.zip ../MonkeyGame-PC-Linux.zip \
+  && zip -q ../MonkeyGame-PC-Windows.zip MonkeyGame.exe \
+  && chmod +x MonkeyGame.x86_64 && zip -q ../MonkeyGame-PC-Linux.zip MonkeyGame.x86_64)
+ls -la build/MonkeyGame-PC-*.zip
+echo "Done: build/MonkeyGame.apk, build/MonkeyGame-PC-Windows.zip, build/MonkeyGame-PC-Linux.zip"
