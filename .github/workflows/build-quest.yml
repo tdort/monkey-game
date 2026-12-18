@@ -37,6 +37,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0   # full history + tags, for the changelog
 
       - name: Work out version and name
         id: ver
@@ -59,6 +61,28 @@ jobs:
           echo "vname=$VNAME" >> "$GITHUB_OUTPUT"
           echo "pre=$PRE" >> "$GITHUB_OUTPUT"
           echo "### $NAME" >> "$GITHUB_STEP_SUMMARY"
+
+          # Changelog: a build lists changes since the previous build of this
+          # version; build 1 and releases list everything since the last release.
+          LAST_RELEASE="$(git tag -l 'v[0-9]*' | grep -v -- '-build' | sort -V | tail -1)"
+          [ -z "$LAST_RELEASE" ] && LAST_RELEASE="$(git tag -l 'build-*' | sort -V | tail -1)"
+          if [ "$PRE" = true ] && [ "$N" -gt 1 ]; then
+            PREV="v$V-build.$((N - 1))"
+          else
+            PREV="$LAST_RELEASE"
+          fi
+          RANGE="${PREV:+$PREV..}HEAD"
+          {
+            echo "## Changes"
+            if [ -n "$PREV" ]; then echo "_Since ${PREV}_"; echo; fi
+            git log --no-merges --format='- %s' $RANGE | grep -v '\[skip ci\]' || echo "- No code changes"
+            echo
+            echo "## Install"
+            echo "Download \`MonkeyGame.apk\` below and sideload it with SideQuest or \`adb install -r MonkeyGame.apk\` (see the README)."
+            echo
+            echo "<sub>Built from ${GITHUB_SHA}</sub>"
+          } > release_notes.md
+          cat release_notes.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Set up Java 17
         uses: actions/setup-java@v5
@@ -110,9 +134,7 @@ jobs:
           name: ${{ steps.ver.outputs.name }}
           prerelease: ${{ steps.ver.outputs.pre }}
           make_latest: ${{ steps.ver.outputs.pre == 'false' }}
-          body: |
-            ${{ steps.ver.outputs.name }} for Meta Quest, built from ${{ github.sha }}.
-            Sideload with SideQuest or `adb install -r MonkeyGame.apk` (see README).
+          body_path: release_notes.md
           files: build/MonkeyGame.apk
 
       - name: Start next version (after a release)

@@ -3,3 +3,4 @@ android/
 build/
 addons/godotopenxrvendors/
 *.tmp
+release_notes.md
