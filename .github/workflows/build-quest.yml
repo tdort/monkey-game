@@ -75,7 +75,7 @@ jobs:
           {
             echo "## Changes"
             if [ -n "$PREV" ]; then echo "_Since ${PREV}_"; echo; fi
-            git log --no-merges --format='- %s' $RANGE | grep -v '\[skip ci\]' || echo "- No code changes"
+            git log --no-merges --format='- %s' $RANGE | grep -v -e '\[skip ci\]' -e '^- README' || echo "- No code changes"
             echo
             echo "## Install"
             echo "Download \`MonkeyGame.apk\` below and sideload it with SideQuest or \`adb install -r MonkeyGame.apk\` (see the README)."
