@@ -9,17 +9,22 @@ extends CharacterBody3D
 # --- Tuning ---------------------------------------------------------------
 @export var hand_radius := 0.07          ## Size of each hand's collision sphere (m).
 @export var hand_offset := Vector3(0.0, -0.01, 0.03) ## Hand position relative to the controller pose.
-@export var max_arm_length := 1.5        ## Hands further than this from the head snap back.
+@export var max_arm_length := 1.1        ## Hands further than this from the head are re-placed.
+@export var unstick_distance := 0.3      ## A stuck hand lets go if your real hand gets this far from it.
+@export var glitch_distance := 0.3       ## A controller jumping this far in one frame is a tracking glitch and is ignored.
+@export var max_push_speed := 8.0        ## Fastest your hands can move the body (m/s).
 @export var gorilla_head_height := 0.6   ## Your in-game eye height (m). Lower = ground is closer to your hands.
-@export var jump_multiplier := 1.2       ## Extra boost when you let go.
-@export var max_jump_speed := 7.5        ## Speed cap for a launch (m/s).
-@export var min_launch_speed := 0.4      ## Slower than this on release and you just drop.
+@export var min_head_height := 0.35      ## Lowest the left thumbstick can put you.
+@export var max_head_height := 1.0       ## Highest the left thumbstick can put you.
+@export var jump_multiplier := 1.1       ## Extra boost when you let go.
+@export var max_jump_speed := 6.5        ## Speed cap for a launch (m/s).
+@export var min_launch_speed := 0.5      ## Slower than this on release and you just drop.
 @export var gravity := 9.8
 @export var ground_friction := 10.0
 @export var snap_turn_degrees := 45.0
 @export var respawn_height := -25.0
 
-const VELOCITY_HISTORY := 5
+const VELOCITY_HISTORY := 4
 const WORLD_MASK := 1
 
 @onready var origin: XROrigin3D = $XROrigin3D
@@ -44,7 +49,8 @@ class Hand:
 	var controller: XRController3D
 	var visual: Node3D
 	var audio: AudioStreamPlayer3D
-	var pos := Vector3.ZERO      # where the hand really is (world space)
+	var pos := Vector3.ZERO          # where the hand really is (world space)
+	var last_target := Vector3.ZERO  # controller position last frame, in body space
 	var touching := false
 	var initialised := false
 	var pose_resolved := false
@@ -85,41 +91,59 @@ func _physics_process(delta: float) -> void:
 
 	var push := Vector3.ZERO
 	var touch_count := 0
+	var max_step := max_push_speed * delta
 
 	for hand in _hands:
 		_resolve_pose(hand)
 		var target := _hand_target(hand)
+		var local_target := global_transform.affine_inverse() * target
+
 		if not hand.initialised:
-			hand.pos = target
+			_place_hand(hand, target)
+			hand.last_target = local_target
 			hand.initialised = true
-
-		# Overstretched (e.g. tracking glitch, or arm went through a thin wall): reset.
-		if hand.pos.distance_to(camera.global_position) > max_arm_length:
-			hand.pos = target
-			hand.touching = false
-
-		var motion := target - hand.pos
-		if hand.touching and motion.length() < 0.0005:
-			# Hand is resting on the surface: stay stuck.
-			push += hand.pos - target
-			touch_count += 1
 			continue
 
-		var contact = _sweep(hand.pos, motion)
-		if contact == null and _overlaps(target):
-			# Sweeps can miss when starting right against a surface; if the
-			# target is inside something, the hand stays where it was.
-			contact = hand.pos
+		# Tracking glitch: the controller teleported. Ignore it for this frame
+		# instead of letting it yank the body.
+		var jump := local_target.distance_to(hand.last_target)
+		hand.last_target = local_target
+		if jump > glitch_distance:
+			_place_hand(hand, target)
+			continue
+
+		# Hand got lost (stretched too far, or ended up inside something): put
+		# it back on the line from your head to your controller.
+		if hand.pos.distance_to(camera.global_position) > max_arm_length or _overlaps(hand.pos):
+			_place_hand(hand, target)
+
+		# Pulled well away from where it is stuck: let go.
+		if hand.touching and hand.pos.distance_to(target) > unstick_distance:
+			_place_hand(hand, target)
+			continue
+
+		var motion := target - hand.pos
+		var contact = null
+		if hand.touching and motion.length() < 0.0005:
+			contact = hand.pos # resting on the surface
+		else:
+			contact = _sweep(hand.pos, motion)
+			if contact == null and _overlaps(target):
+				# The sweep started flush against a surface and missed it.
+				# The hand stays put (it was checked to be outside above).
+				contact = hand.pos
+
 		if contact == null:
 			hand.pos = target
 			hand.touching = false
-		else:
-			if not hand.touching:
-				_on_hand_hit(hand, motion.length() / delta)
-			hand.pos = contact
-			hand.touching = true
-			push += hand.pos - target
-			touch_count += 1
+			continue
+
+		if not hand.touching:
+			_on_hand_hit(hand, motion.length() / delta)
+		hand.pos = contact
+		hand.touching = true
+		push += (hand.pos - target).limit_length(max_step)
+		touch_count += 1
 
 	if touch_count > 0:
 		# Arms are holding the body: move it so the hands stay where they are.
@@ -127,7 +151,7 @@ func _physics_process(delta: float) -> void:
 		floor_snap_length = 0.0
 		velocity = (push / touch_count) / delta
 		move_and_slide()
-		var moved := (global_position - before) / delta
+		var moved := ((global_position - before) / delta).limit_length(max_push_speed)
 		_velocity_history.append(moved)
 		if _velocity_history.size() > VELOCITY_HISTORY:
 			_velocity_history.pop_front()
@@ -147,6 +171,17 @@ func _physics_process(delta: float) -> void:
 
 	if global_position.y < respawn_height:
 		_respawn()
+
+
+func _place_hand(hand: Hand, target: Vector3) -> void:
+	## Puts the hand where the controller is, unless something solid is between
+	## your head and the controller; then it goes on that surface.
+	var head := camera.global_position
+	var contact = _sweep(head, target - head)
+	if contact == null and _overlaps(target):
+		contact = head
+	hand.pos = target if contact == null else contact
+	hand.touching = false
 
 
 func _process(_delta: float) -> void:
@@ -355,9 +390,15 @@ func _height_stick() -> void:
 	if not _height_stick_ready or absf(stick.y) < 0.75:
 		return
 	_height_stick_ready = false
-	var step := 0.05 * signf(stick.y)
-	gorilla_head_height = clampf(gorilla_head_height + step, 0.3, 1.8)
-	origin.position.y += step
+	var new_height := clampf(gorilla_head_height + 0.05 * signf(stick.y), min_head_height, max_head_height)
+	var change := new_height - gorilla_head_height
+	var ctrl := _hands[0].controller
+	if is_zero_approx(change):
+		ctrl.trigger_haptic_pulse(&"haptic", 0.0, 0.8, 0.12, 0.0) # at the limit
+		return
+	gorilla_head_height = new_height
+	origin.position.y += change
+	ctrl.trigger_haptic_pulse(&"haptic", 0.0, 0.25, 0.03, 0.0)
 	_save_settings()
 	print("Gorilla height now %.2f m" % gorilla_head_height)
 
@@ -366,6 +407,7 @@ func _load_settings() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(SETTINGS_PATH) == OK:
 		gorilla_head_height = cfg.get_value("player", "gorilla_head_height", gorilla_head_height)
+	gorilla_head_height = clampf(gorilla_head_height, min_head_height, max_head_height)
 
 
 func _save_settings() -> void:
