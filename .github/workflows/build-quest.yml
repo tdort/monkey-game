@@ -1,10 +1,16 @@
 name: Build Quest APK
 
 # Versioning
-#   VERSION file      = the version being worked on (e.g. 0.0.4)
-#   push to main      -> pre-release "Monkey Game 0.0.4 build N" (N counts up from 1)
-#   Run workflow with "release" -> "Monkey Game 0.0.4", then VERSION bumps to 0.0.5
+#   VERSION file      = the version being worked on (e.g. 0.2.0)
+#   push to main      -> pre-release "Monkey Game 0.2.0 build N" (N counts up from 1)
+#   Run workflow with "release" -> "Monkey Game 0.2.0", then VERSION bumps to 0.2.1
 #                        and the build counter starts again at 1.
+#
+# Jobs
+#   version  works out the name and the changelog
+#   godot    Quest APK + PC (Windows, Linux) from the Godot project
+#   unity    Quest APK from unity/ (only when the UNITY_* secrets are set)
+#   publish  makes the GitHub release with everything that was built
 
 on:
   push:
@@ -30,17 +36,23 @@ concurrency:
 env:
   GODOT_VERSION: "4.7.2"
   VENDORS_VERSION: "5.2.1"
+  UNITY_EDITOR_VERSION: "6000.0.87f1"
 
 jobs:
-  build:
+  version:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      tag: ${{ steps.ver.outputs.tag }}
+      name: ${{ steps.ver.outputs.name }}
+      vname: ${{ steps.ver.outputs.vname }}
+      pre: ${{ steps.ver.outputs.pre }}
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0   # full history + tags, for the changelog
 
-      - name: Work out version and name
+      - name: Work out version, name and changelog
         id: ver
         env:
           KIND: ${{ github.event.inputs.kind || 'build' }}
@@ -75,18 +87,21 @@ jobs:
           {
             echo "## Changes"
             if [ -n "$PREV" ]; then echo "_Since ${PREV}_"; echo; fi
-            git log --no-merges --format='- %s' $RANGE | grep -v -e '\[skip ci\]' -e '^- README' || echo "- No code changes"
-            echo
-            echo "## Install"
-            echo "- **Quest:** download \`MonkeyGame.apk\` and sideload it with SideQuest or \`adb install -r MonkeyGame.apk\`."
-            echo "- **PC (Windows):** download \`MonkeyGame-PC-Windows.zip\`, unzip, run \`MonkeyGame.exe\`."
-            echo "- **PC (Linux):** download \`MonkeyGame-PC-Linux.zip\`, unzip, run \`MonkeyGame.x86_64\`."
-            echo
-            echo "PC and Quest players can join the same rooms."
-            echo
-            echo "<sub>Built from ${GITHUB_SHA}</sub>"
+            git log --no-merges --format='- %s' $RANGE | sed 's/ \[skip ci\]//' | grep -v -e '^- Start [0-9.]*$' -e '^- README' || echo "- No code changes"
           } > release_notes.md
           cat release_notes.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: release_notes.md
+
+  godot:
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
 
       - name: Set up Java 17
         uses: actions/setup-java@v5
@@ -116,43 +131,140 @@ jobs:
             ~/.gradle/wrapper
           key: gradle-${{ env.GODOT_VERSION }}
 
-      - name: Build APK
+      - name: Build Godot (Quest APK + PC)
         env:
           VERSION_CODE: ${{ github.run_number }}
-          VERSION_NAME: ${{ steps.ver.outputs.vname }}
+          VERSION_NAME: ${{ needs.version.outputs.vname }}
           SERVER_URL: ${{ vars.SERVER_URL }}
           ACCESSORIES_URL: ${{ vars.ACCESSORIES_URL }}
         run: ./tools/build_apk.sh
 
-      - name: Upload APK (run artifact)
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
-          name: ${{ steps.ver.outputs.name }}
+          name: godot-builds
           path: |
             build/MonkeyGame.apk
             build/MonkeyGame-PC-Windows.zip
             build/MonkeyGame-PC-Linux.zip
           if-no-files-found: error
 
+  unity:
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      HAS_UNITY: ${{ secrets.UNITY_LICENSE != '' && secrets.UNITY_EMAIL != '' && secrets.UNITY_PASSWORD != '' }}
+    steps:
+      - name: Unity secrets missing
+        if: env.HAS_UNITY != 'true'
+        run: echo "::notice::Unity build skipped. Add the UNITY_LICENSE, UNITY_EMAIL and UNITY_PASSWORD secrets to build the Unity alpha."
+
+      - uses: actions/checkout@v5
+        if: env.HAS_UNITY == 'true'
+
+      - name: Free disk space (Unity's Android image is large)
+        if: env.HAS_UNITY == 'true'
+        uses: jlumbroso/free-disk-space@v1.3.1
+        with:
+          tool-cache: false
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: false
+          docker-images: false
+          swap-storage: false
+
+      - name: Server address
+        if: env.HAS_UNITY == 'true' && vars.SERVER_URL != ''
+        run: |
+          sed -i "s|public const string Url = \".*\";|public const string Url = \"${{ vars.SERVER_URL }}\";|" \
+            unity/Assets/MonkeyGame/Scripts/Util.cs
+          grep -n "public const string Url" unity/Assets/MonkeyGame/Scripts/Util.cs
+
+      - name: Cache Unity Library
+        if: env.HAS_UNITY == 'true'
+        uses: actions/cache@v4
+        with:
+          path: unity/Library
+          key: unity-library-android-${{ env.UNITY_EDITOR_VERSION }}-${{ hashFiles('unity/Packages/manifest.json') }}
+          restore-keys: unity-library-android-${{ env.UNITY_EDITOR_VERSION }}-
+
+      - name: Build Unity (Quest APK)
+        if: env.HAS_UNITY == 'true'
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          projectPath: unity
+          unityVersion: ${{ env.UNITY_EDITOR_VERSION }}
+          targetPlatform: Android
+          buildMethod: MonkeyGame.EditorTools.BuildScript.BuildAndroid
+          versioning: None
+          customParameters: -versionName ${{ needs.version.outputs.vname }} -versionCode ${{ github.run_number }} -outputPath /github/workspace/build/unity/MonkeyGame-Unity.apk
+
+      - uses: actions/upload-artifact@v4
+        if: env.HAS_UNITY == 'true'
+        with:
+          name: unity-builds
+          path: build/unity/MonkeyGame-Unity.apk
+          if-no-files-found: error
+
+  publish:
+    needs: [version, godot, unity]
+    # Unity "success" also covers "skipped because the secrets aren't set".
+    # If Unity is set up but fails, nothing is published, so the build number isn't used up.
+    if: always() && needs.godot.result == 'success' && needs.unity.result == 'success' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Install notes
+        run: |
+          {
+            echo
+            echo "## Install"
+            echo "- **Quest:** download \`MonkeyGame.apk\` and sideload it with SideQuest or \`adb install -r MonkeyGame.apk\`."
+            echo "- **PC (Windows):** download \`MonkeyGame-PC-Windows.zip\`, unzip, run \`MonkeyGame.exe\`."
+            echo "- **PC (Linux):** download \`MonkeyGame-PC-Linux.zip\`, unzip, run \`MonkeyGame.x86_64\`."
+            if [ -f dist/MonkeyGame-Unity.apk ]; then
+              echo "- **Quest, Unity alpha:** \`MonkeyGame-Unity.apk\` installs next to the Godot version as *Monkey Game (Unity Alpha)*."
+            else
+              echo "- *Unity alpha: not built this time (${{ needs.unity.result }}).*"
+            fi
+            echo
+            echo "Quest, PC and Unity players can all join the same rooms."
+            echo
+            echo "<sub>Built from ${GITHUB_SHA}</sub>"
+          } >> dist/release_notes.md
+          ls -la dist
+
       - name: Publish GitHub release
-        if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.ver.outputs.tag }}
+          tag_name: ${{ needs.version.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          name: ${{ steps.ver.outputs.name }}
-          prerelease: ${{ steps.ver.outputs.pre }}
-          make_latest: ${{ steps.ver.outputs.pre == 'false' }}
-          body_path: release_notes.md
+          name: ${{ needs.version.outputs.name }}
+          prerelease: ${{ needs.version.outputs.pre }}
+          make_latest: ${{ needs.version.outputs.pre == 'false' }}
+          body_path: dist/release_notes.md
+          fail_on_unmatched_files: false
           files: |
-            build/MonkeyGame.apk
-            build/MonkeyGame-PC-Windows.zip
-            build/MonkeyGame-PC-Linux.zip
+            dist/MonkeyGame.apk
+            dist/MonkeyGame-PC-Windows.zip
+            dist/MonkeyGame-PC-Linux.zip
+            dist/MonkeyGame-Unity.apk
 
       - name: Start next version (after a release)
-        if: steps.ver.outputs.pre == 'false' && github.event_name != 'pull_request'
+        if: needs.version.outputs.pre == 'false'
         run: |
-          V="${{ steps.ver.outputs.version }}"
+          V="${{ needs.version.outputs.version }}"
           NEXT="$(echo "$V" | awk -F. '{print $1"."$2"."$3+1}')"
           echo "$NEXT" > VERSION
           git config user.name "github-actions[bot]"

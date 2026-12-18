@@ -54,6 +54,13 @@ Gorilla Tag:
 4. **WEAR** puts on the next accessory that's out, **RAGDOLL** allows or blocks ragdoll,
    **COMFORT** turns the VR comfort vignette on or off.
 
+## Voice chat
+
+Open mic: just talk, and players near you hear you from your gorilla's head, quieter
+with distance. Nothing is sent while you're quiet. Names turn green while someone talks.
+Mute yourself with **MIC** on the computer (or **M** on PC). On Quest, allow the microphone
+when the game asks the first time.
+
 ## Map
 
 Three areas joined by lit tunnels with beams to swing on: the **Forest** (spawn and
@@ -136,6 +143,42 @@ builds install over the old one with `adb install -r`. You don't need to uninsta
 
 > That key is only for sideloading. If you ever publish to the Meta Horizon
 > Store, make a new private key and keep it out of the repo.
+
+## Unity version (alpha)
+
+A Unity port lives in `unity/`. It runs next to the Godot version until 0.5.0, when the
+game moves to Unity only. It's built with Unity 6 (Unity Personal can turn off the
+"Made with Unity" splash since Unity 6, and it's off).
+
+The Unity alpha has the core game: VR arm movement, the same map (exported from Godot by
+`tools/export_map.gd`), the computer, online rooms and voice chat. Punching, ragdoll,
+accessories and the PC version come later. Unity and Godot players share the same rooms.
+
+It installs as **Monkey Game (Unity Alpha)**, next to the Godot version.
+
+### Building it on GitHub
+
+GitHub needs your Unity account to build Unity. Add these in **Settings → Secrets and
+variables → Actions → Secrets**:
+
+| Secret | What |
+|---|---|
+| `UNITY_EMAIL` | The email of your Unity account |
+| `UNITY_PASSWORD` | Its password |
+| `UNITY_LICENSE` | The contents of your Unity license file (`Unity_lic.ulf`) |
+
+To get the license file: install Unity Hub, sign in, and activate a free Personal license
+(**Preferences → Licenses → Add → Get a free personal license**). The file is at
+`C:\ProgramData\Unity\Unity_lic.ulf` on Windows, `/Library/Application Support/Unity/Unity_lic.ulf`
+on Mac, or `~/.local/share/unity3d/Unity/Unity_lic.ulf` on Linux. Open it in a text editor
+and paste everything into the secret.
+
+Without these secrets the Unity build is skipped and only the Godot builds are made.
+With them, every build also has `MonkeyGame-Unity.apk`. The first Unity build takes
+about 30–40 minutes; later ones are faster because the Unity Library folder is cached.
+
+If you change the map in `scripts/level.gd`, run
+`godot --headless -s res://tools/export_map.gd` so Unity gets the same map.
 
 ## Building on your own PC (optional)
 
