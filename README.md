@@ -16,7 +16,9 @@ screen is turned off in `project.godot`.
 | Climb | Pull down on branches and tree trunks, hand over hand |
 | Turn | Right thumbstick left/right (45° snap turn) |
 | Higher / lower | Left thumbstick up/down (5 cm steps between 0.35 m and 1.0 m, remembered; a strong buzz means you hit the limit) |
-| Reset height | Stand up straight and press **B** or **Y** |
+| Reset height | Stand up straight and press **Y** |
+| Ragdoll on / off | **B** (can be switched off on the computer) |
+| Punch | Swing a hand into another gorilla's head or body |
 | Respawn | Automatic if you fall off the map |
 
 ## Playing on PC
@@ -35,6 +37,8 @@ it and run `MonkeyGame.exe`. Windows may warn that the app is unrecognised; choo
 | Climb / swing like VR | Hold a hand against the ground or a wall, move the mouse to drag yourself, then let go to launch. A quick pull flies further |
 | Type on the computer | Walk up to it and click its keys |
 | Free the mouse | Esc (click to grab it again) |
+| Ragdoll on / off | F (can be switched off on the computer) |
+| Punch | Swing a held-out hand into another gorilla |
 | Hide the help text | F1 |
 
 ## Playing together
@@ -47,6 +51,29 @@ Gorilla Tag:
    joins you (up to 10 players).
 3. **NAME** lets you type your name, **COLOR** changes your fur, **DEL** deletes a letter,
    **LEAVE** leaves the room.
+4. **WEAR** puts on the next accessory that's out, **RAGDOLL** allows or blocks ragdoll,
+   **COMFORT** turns the VR comfort vignette on or off.
+
+## Map
+
+Three areas joined by lit tunnels with beams to swing on: the **Forest** (spawn and
+computer), the **Canyon** to the north (mesas, arches, ramps) and the **Caves** to the
+east (boulders, a rock roof, glowing crystals). Signs over each tunnel say where it goes.
+
+## Accessories
+
+The sign next to the computer counts down to accessory drops. When one is out, tap
+**WEAR** on the computer to put it on; other players see it on your gorilla.
+
+The drop list is downloaded from `https://api.monkeygame.cc.cd/v1/accessoriesdropdata.json`
+(served by the game server's API port, see the `monkey-game-gs` README). To use another
+address, set the repository variable `ACCESSORIES_URL`.
+
+## Comfort
+
+In VR the edges of your view darken while you move fast (swinging, flying, being punched,
+ragdolling), which cuts motion sickness a lot. Your own view never tilts when you ragdoll;
+only other players see you tumble. Turn the vignette off with **COMFORT** on the computer.
 
 The rooms run on the Monkey Game server, which lives in the private `monkey-game-gs` repo.
 To tell the game where your server is:

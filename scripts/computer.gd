@@ -7,6 +7,9 @@ extends Node3D
 ##   COLOR        change your fur colour
 ##   JOIN         join (or create) the room with that code
 ##   LEAVE        leave the room
+##   WEAR         cycle through the accessories that are out
+##   RAGDOLL      allow / block ragdoll (B on VR, F on PC)
+##   COMFORT      VR comfort vignette on / off
 
 const KEY := 0.1            # key pitch (m)
 const DESK_TOP := 0.32      # keyboard height above the ground
@@ -14,6 +17,7 @@ const PRESS_DEPTH := 0.06   # how far below the key top a hand counts as pressin
 const PRESS_HEIGHT := 0.09  # ...and how far above
 const MAX_CODE := 10
 const MAX_NAME := 12
+const DESK_DEPTH := 0.8
 
 enum Field { ROOM, NAME }
 
@@ -31,6 +35,9 @@ var _wide_mat: StandardMaterial3D
 
 @onready var player: Node = get_node("../Player")
 @onready var network: Node = get_node("../Network")
+@onready var accessories: Node = get_node_or_null("../Accessories")
+var _board: Label3D
+var _board_timer := 0.0
 
 
 func _ready() -> void:
@@ -38,12 +45,16 @@ func _ready() -> void:
 	_build_desk()
 	_build_keyboard()
 	_build_screen()
+	_build_board()
 	_click = AudioStreamPlayer3D.new()
 	_click.stream = _make_click()
 	_click.position = Vector3(0, DESK_TOP, 0)
 	add_child(_click)
 	network.status_changed.connect(func(_t): _refresh())
 	network.room_changed.connect(func(_c): _refresh())
+	network.settings_changed.connect(_refresh)
+	if accessories:
+		accessories.changed.connect(_refresh_board)
 	_refresh()
 
 
@@ -70,6 +81,10 @@ func _process(delta: float) -> void:
 	if _blink > 0.5:
 		_blink = 0.0
 		_refresh()
+	_board_timer += delta
+	if _board_timer >= 1.0:
+		_board_timer = 0.0
+		_refresh_board()
 
 
 # --- Input ----------------------------------------------------------------
@@ -86,7 +101,7 @@ func _key_at(p: Vector3) -> int:
 
 
 func _over_keyboard(p: Vector3) -> bool:
-	return absf(p.x) < 0.6 and absf(p.z) < 0.32
+	return absf(p.x) < 0.6 and absf(p.z) < DESK_DEPTH * 0.5
 
 
 func _press(k: Dictionary, hand) -> void:
@@ -110,6 +125,12 @@ func _press(k: Dictionary, hand) -> void:
 			network.join(_room_text)
 		"LEAVE":
 			network.leave()
+		"WEAR":
+			_next_accessory()
+		"RAGDOLL":
+			network.set_ragdoll_enabled(not network.ragdoll_enabled)
+		"COMFORT":
+			network.set_comfort_enabled(not network.comfort_enabled)
 		_:
 			if _field == Field.ROOM and _room_text.length() < MAX_CODE:
 				_room_text += label
@@ -158,6 +179,14 @@ func press_index(i: int, hand) -> void:
 		_press(_keys[i], hand)
 
 
+func _next_accessory() -> void:
+	if accessories == null:
+		return
+	var ids: Array = [""] + accessories.available_ids()
+	var i := ids.find(network.accessory)
+	network.set_accessory(ids[(i + 1) % ids.size()] if i >= 0 else ids[min(1, ids.size() - 1)])
+
+
 func _commit_name() -> void:
 	if not _name_text.is_empty():
 		network.set_player_name(_name_text)
@@ -183,6 +212,14 @@ func _refresh() -> void:
 		lines.append("ROOM %s  PLAYERS %d/%d" % [network.room, network.player_count, network.max_players])
 	else:
 		lines.append("TYPE A CODE, THEN PRESS JOIN")
+	lines.append("")
+	var wearing := "NOTHING"
+	if accessories and network.accessory != "":
+		var item: Dictionary = accessories.get_item(network.accessory)
+		wearing = item.get("name", network.accessory.to_upper())
+	lines.append("WEARING: " + wearing)
+	lines.append("RAGDOLL: %s (B ON VR, F ON PC)" % ("ON" if network.ragdoll_enabled else "OFF"))
+	lines.append("COMFORT VIGNETTE: " + ("ON" if network.comfort_enabled else "OFF"))
 	_screen.text = "\n".join(lines)
 	_screen.modulate = Color(0.55, 1.0, 0.55)
 
@@ -196,7 +233,7 @@ func _build_desk() -> void:
 	# Frame around the keyboard (solid, so you can lean on it) and four legs.
 	# The key area itself is not solid, so tapping keys doesn't push you around.
 	var w := 1.2
-	var d := 0.66
+	var d := DESK_DEPTH
 	_solid_box(Vector3(0, DESK_TOP - 0.03, -d * 0.5 + 0.02), Vector3(w, 0.06, 0.04), wood)
 	_solid_box(Vector3(0, DESK_TOP - 0.03, d * 0.5 - 0.02), Vector3(w, 0.06, 0.04), wood)
 	_solid_box(Vector3(-w * 0.5 + 0.02, DESK_TOP - 0.03, 0), Vector3(0.04, 0.06, d), wood)
@@ -215,8 +252,8 @@ func _build_desk() -> void:
 			_solid_box(Vector3(x * (w * 0.5 - 0.06), (DESK_TOP - 0.06) * 0.5, z * (d * 0.5 - 0.06)),
 				Vector3(0.06, DESK_TOP - 0.06, 0.06), wood)
 	# Monitor stand + screen housing behind the keyboard
-	_solid_box(Vector3(0, DESK_TOP + 0.2, -d * 0.5 - 0.05), Vector3(0.1, 0.5, 0.06), wood)
-	_solid_box(Vector3(0, DESK_TOP + 0.62, -d * 0.5 - 0.08), Vector3(1.1, 0.55, 0.06), base)
+	_solid_box(Vector3(0, DESK_TOP + 0.2, -d * 0.5 - 0.05), Vector3(0.1, 0.4, 0.06), wood)
+	_solid_box(Vector3(0, DESK_TOP + 0.72, -d * 0.5 - 0.08), Vector3(1.1, 0.72, 0.06), base)
 
 
 func _build_keyboard() -> void:
@@ -230,7 +267,7 @@ func _build_keyboard() -> void:
 	_key_hot_mat.emission = Color(0.2, 0.6, 0.2)
 
 	var rows := ["1234567890", "QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"]
-	var z := -0.22
+	var z := -0.29
 	for r in rows.size():
 		var row: String = rows[r]
 		var x0 := -(row.length() - 1) * KEY * 0.5
@@ -246,6 +283,11 @@ func _build_keyboard() -> void:
 	var wx0 := -(wide.size() - 1) * ww * 0.5
 	for i in wide.size():
 		_add_key(wide[i], Vector3(wx0 + i * ww, DESK_TOP, z + 0.01), Vector2(ww - 0.01, KEY))
+	var extra := ["WEAR", "RAGDOLL", "COMFORT"]
+	var ew := 0.34
+	var ex0 := -(extra.size() - 1) * ew * 0.5
+	for i in extra.size():
+		_add_key(extra[i], Vector3(ex0 + i * ew, DESK_TOP, z + 0.12), Vector2(ew - 0.01, KEY))
 
 
 func _add_key(label: String, pos: Vector3, size: Vector2) -> void:
@@ -271,14 +313,14 @@ func _add_key(label: String, pos: Vector3, size: Vector2) -> void:
 func _build_screen() -> void:
 	var glass := MeshInstance3D.new()
 	var gm := BoxMesh.new()
-	gm.size = Vector3(1.0, 0.46, 0.01)
+	gm.size = Vector3(1.0, 0.64, 0.01)
 	glass.mesh = gm
 	var gmat := StandardMaterial3D.new()
 	gmat.albedo_color = Color(0.02, 0.06, 0.03)
 	gmat.emission_enabled = true
 	gmat.emission = Color(0.0, 0.08, 0.02)
 	glass.material_override = gmat
-	glass.position = Vector3(0, DESK_TOP + 0.62, -0.33 - 0.045)
+	glass.position = Vector3(0, DESK_TOP + 0.72, -DESK_DEPTH * 0.5 - 0.045)
 	add_child(glass)
 
 	_screen = Label3D.new()
@@ -290,8 +332,44 @@ func _build_screen() -> void:
 	_screen.autowrap_mode = TextServer.AUTOWRAP_OFF
 	_screen.outline_size = 0
 	_screen.shaded = false
-	_screen.position = Vector3(-0.46, DESK_TOP + 0.82, -0.33 - 0.035)
+	_screen.position = Vector3(-0.46, DESK_TOP + 1.01, -DESK_DEPTH * 0.5 - 0.035)
 	add_child(_screen)
+
+
+func _build_board() -> void:
+	# A sign next to the computer with the accessory drop countdowns.
+	var wood := StandardMaterial3D.new()
+	wood.albedo_color = Color(0.4, 0.28, 0.18)
+	var face := StandardMaterial3D.new()
+	face.albedo_color = Color(0.12, 0.09, 0.07)
+	var x := 1.35
+	_solid_box(Vector3(x - 0.5, 0.55, -0.2), Vector3(0.06, 1.1, 0.06), wood)
+	_solid_box(Vector3(x + 0.5, 0.55, -0.2), Vector3(0.06, 1.1, 0.06), wood)
+	_solid_box(Vector3(x, 0.85, -0.2), Vector3(1.06, 0.62, 0.04), face)
+	_board = Label3D.new()
+	_board.font_size = 36
+	_board.pixel_size = 0.0011
+	_board.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_board.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	_board.outline_size = 0
+	_board.shaded = false
+	_board.modulate = Color(1.0, 0.85, 0.45)
+	_board.position = Vector3(x - 0.45, 1.13, -0.175)
+	add_child(_board)
+	_refresh_board()
+
+
+func _refresh_board() -> void:
+	if _board == null:
+		return
+	var lines: Array[String] = ["ACCESSORY DROPS", ""]
+	if accessories:
+		lines.append_array(accessories.board_lines())
+	else:
+		lines.append("NOT AVAILABLE")
+	lines.append("")
+	lines.append("TAP WEAR TO PUT ONE ON")
+	_board.text = "\n".join(lines)
 
 
 func _solid_box(pos: Vector3, size: Vector3, mat: Material) -> void:

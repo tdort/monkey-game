@@ -7,6 +7,9 @@ signal room_changed(code: String)          ## "" when you leave
 signal player_joined(info: Dictionary)     ## {id, name, color}
 signal player_left(id: int)
 signal states_received(list: Array)        ## [[id, 21 floats], ...]
+signal player_updated(info: Dictionary)    ## someone changed name, colour or accessory
+signal hit_received(from_id: int, v: Vector3)  ## someone punched you
+signal settings_changed
 
 const PROTOCOL_VERSION := 1
 const SEND_RATE := 20.0
@@ -22,6 +25,9 @@ const ServerConfig := preload("res://scripts/server_config.gd")
 var server_url: String = ServerConfig.URL
 var player_name := ""
 var player_color := Color(0.35, 0.25, 0.2)
+var accessory := ""             # worn accessory id, "" = none
+var ragdoll_enabled := true     # B (VR) / F (PC) toggles ragdoll when this is on
+var comfort_enabled := true     # VR: darken the edges of your view when moving fast
 var state := State.OFFLINE
 var my_id := -1
 var room := ""
@@ -86,6 +92,7 @@ func leave() -> void:
 func set_player_name(n: String) -> void:
 	player_name = n
 	_save_profile()
+	_send_profile()
 
 
 func next_color() -> void:
@@ -95,6 +102,36 @@ func next_color() -> void:
 			i = c
 	player_color = COLORS[(i + 1) % COLORS.size()]
 	_save_profile()
+	_send_profile()
+
+
+func set_accessory(id: String) -> void:
+	accessory = id
+	_save_profile()
+	_send_profile()
+
+
+func set_ragdoll_enabled(on: bool) -> void:
+	ragdoll_enabled = on
+	_save_profile()
+	settings_changed.emit()
+
+
+func set_comfort_enabled(on: bool) -> void:
+	comfort_enabled = on
+	_save_profile()
+	settings_changed.emit()
+
+
+func send_hit(target_id: int, v: Vector3) -> void:
+	if state == State.IN_ROOM:
+		_send({"t": "hit", "target": target_id, "v": [snappedf(v.x, 0.01), snappedf(v.y, 0.01), snappedf(v.z, 0.01)]})
+
+
+func _send_profile() -> void:
+	if state == State.IN_ROOM:
+		_send({"t": "profile", "name": player_name,
+			"color": [player_color.r, player_color.g, player_color.b], "acc": accessory})
 
 
 # --- Connection -----------------------------------------------------------
@@ -211,6 +248,12 @@ func _handle(msg: Dictionary) -> void:
 			_set_status("IN ROOM " + room)
 		"states":
 			states_received.emit(msg.get("p", []))
+		"player_updated":
+			player_updated.emit(msg.get("player", {}))
+		"hit":
+			var v: Array = msg.get("v", [0, 0, 0])
+			if v.size() == 3:
+				hit_received.emit(int(msg.get("from", -1)), Vector3(float(v[0]), float(v[1]), float(v[2])).limit_length(8.0))
 		"left_room":
 			pass
 		"error":
@@ -223,7 +266,7 @@ func _handle(msg: Dictionary) -> void:
 func _send_join() -> void:
 	_send({
 		"t": "join", "v": PROTOCOL_VERSION, "room": _wanted_room, "name": player_name,
-		"color": [player_color.r, player_color.g, player_color.b],
+		"color": [player_color.r, player_color.g, player_color.b], "acc": accessory,
 	})
 	_set_status("JOINING " + _wanted_room + "...")
 
@@ -232,7 +275,7 @@ func _send_pose() -> void:
 	if _player == null:
 		return
 	var s: Array = []
-	_append_pose(s, _player.camera.global_transform)
+	_append_pose(s, _player.get_head_pose() if _player.has_method("get_head_pose") else _player.camera.global_transform)
 	for hand in _player._hands:
 		_append_pose(s, hand.visual.global_transform)
 	_send({"t": "state", "s": s})
@@ -271,6 +314,9 @@ func _load_profile() -> void:
 	cfg.load(SETTINGS_PATH)
 	player_name = cfg.get_value("profile", "name", "")
 	player_color = cfg.get_value("profile", "color", COLORS[randi() % COLORS.size()])
+	accessory = cfg.get_value("profile", "accessory", "")
+	ragdoll_enabled = cfg.get_value("settings", "ragdoll", true)
+	comfort_enabled = cfg.get_value("settings", "comfort", true)
 	if player_name.is_empty():
 		player_name = "MONKE%04d" % (randi() % 10000)
 		_save_profile()
@@ -281,4 +327,7 @@ func _save_profile() -> void:
 	cfg.load(SETTINGS_PATH)
 	cfg.set_value("profile", "name", player_name)
 	cfg.set_value("profile", "color", player_color)
+	cfg.set_value("profile", "accessory", accessory)
+	cfg.set_value("settings", "ragdoll", ragdoll_enabled)
+	cfg.set_value("settings", "comfort", comfort_enabled)
 	cfg.save(SETTINGS_PATH)
