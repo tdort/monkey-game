@@ -6,6 +6,7 @@ const SMOOTHING := 14.0  # higher = snappier, lower = smoother
 var _avatars := {}  # id -> Avatar
 
 @onready var network: Node = get_node("../Network")
+@onready var accessories: Node = get_node_or_null("../Accessories")
 
 
 class Avatar extends Node3D:
@@ -15,10 +16,12 @@ class Avatar extends Node3D:
 	var label: Label3D
 	var targets: Array[Transform3D] = []  # head, left, right
 	var has_target := false
+	var fur: StandardMaterial3D
+	var accessory_id := ""
 
 	func setup(info: Dictionary) -> void:
 		var c: Array = info.get("color", [0.35, 0.25, 0.2])
-		var fur := StandardMaterial3D.new()
+		fur = StandardMaterial3D.new()
 		fur.albedo_color = Color(c[0], c[1], c[2])
 		fur.roughness = 1.0
 		var face := StandardMaterial3D.new()
@@ -56,6 +59,23 @@ class Avatar extends Node3D:
 		label.no_depth_test = false
 		add_child(label)
 		visible = false
+
+	func apply_info(info: Dictionary, acc_lib: Node) -> void:
+		if info.has("name"):
+			label.text = str(info["name"])
+		var c = info.get("color")
+		if c is Array and c.size() == 3:
+			fur.albedo_color = Color(c[0], c[1], c[2])
+		var acc := str(info.get("acc", ""))
+		if acc != accessory_id:
+			accessory_id = acc
+			var old := head.get_node_or_null("Accessory")
+			if old:
+				old.queue_free()
+			if acc != "" and acc_lib and acc_lib.is_available(acc):
+				var node: Node3D = acc_lib.make_node(acc)
+				if node:
+					head.add_child(node)
 
 	func _add_sphere(parent: Node3D, r: float, mat: Material, pos: Vector3, scl: Vector3) -> void:
 		var mi := MeshInstance3D.new()
@@ -99,6 +119,9 @@ func _ready() -> void:
 	network.player_left.connect(_on_player_left)
 	network.states_received.connect(_on_states)
 	network.room_changed.connect(_on_room_changed)
+	network.player_updated.connect(_on_player_updated)
+	if accessories:
+		accessories.changed.connect(_refresh_accessories)
 
 
 func _process(delta: float) -> void:
@@ -114,7 +137,36 @@ func _on_player_joined(info: Dictionary) -> void:
 	a.name = "Player_%d" % id
 	add_child(a)
 	a.setup(info)
+	a.apply_info(info, accessories)
 	_avatars[id] = a
+
+
+func _on_player_updated(info: Dictionary) -> void:
+	var id := int(info.get("id", -1))
+	if _avatars.has(id):
+		_avatars[id].apply_info(info, accessories)
+
+
+func _refresh_accessories() -> void:
+	# The drop list loaded or changed: put on hats that couldn't be shown before.
+	for a in _avatars.values():
+		var acc: String = a.accessory_id
+		a.accessory_id = "?"
+		a.apply_info({"acc": acc}, accessories)
+
+
+## Ids of the gorillas you can see (for punching).
+func targets() -> Array:
+	var out := []
+	for id in _avatars:
+		if _avatars[id].visible:
+			out.append(id)
+	return out
+
+
+## Where a gorilla's head is right now (as drawn).
+func head_position(id: int) -> Vector3:
+	return _avatars[id].head.global_position if _avatars.has(id) else Vector3.INF
 
 
 func _on_player_left(id: int) -> void:

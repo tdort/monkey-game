@@ -121,6 +121,7 @@ jobs:
           VERSION_CODE: ${{ github.run_number }}
           VERSION_NAME: ${{ steps.ver.outputs.vname }}
           SERVER_URL: ${{ vars.SERVER_URL }}
+          ACCESSORIES_URL: ${{ vars.ACCESSORIES_URL }}
         run: ./tools/build_apk.sh
 
       - name: Upload APK (run artifact)

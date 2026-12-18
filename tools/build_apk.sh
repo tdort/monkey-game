@@ -81,6 +81,11 @@ if [ -n "${SERVER_URL:-}" ]; then
   sed -i "s|^const URL := .*|const URL := \"${SERVER_URL}\"|" "$ROOT/scripts/server_config.gd"
 fi
 
+if [ -n "${ACCESSORIES_URL:-}" ]; then
+  echo "== Accessories list: ${ACCESSORIES_URL}"
+  sed -i "s|^const ACCESSORIES_URL := .*|const ACCESSORIES_URL := \"${ACCESSORIES_URL}\"|" "$ROOT/scripts/server_config.gd"
+fi
+
 echo "== Version ${VERSION_NAME} (code ${VERSION_CODE})"
 sed -i \
   -e "s/^version\/code=.*/version\/code=${VERSION_CODE}/" \
