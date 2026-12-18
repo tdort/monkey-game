@@ -27,6 +27,8 @@ extends CharacterBody3D
 
 const WORLD_MASK := 1
 const VELOCITY_HISTORY := 4
+const Ragdoll := preload("res://scripts/ragdoll.gd")
+const Puncher := preload("res://scripts/puncher.gd")
 
 @onready var camera: Camera3D = $Camera3D
 
@@ -39,6 +41,13 @@ var _sphere := SphereShape3D.new()
 var _query := PhysicsShapeQueryParameters3D.new()
 var _velocity_history: Array[Vector3] = []
 var _was_touching := false
+var _rag := Ragdoll.new()
+var _puncher := Puncher.new()
+var _no_grip := 0.0
+var _last_body_pos := Vector3.ZERO
+var _body_velocity := Vector3.ZERO
+@onready var network: Node = get_node_or_null("../Network")
+@onready var remote: Node = get_node_or_null("../RemotePlayers")
 
 
 class Hand:
@@ -49,6 +58,7 @@ class Hand:
 	var held := false      # mouse button down
 	var initialised := false
 	var offset := Vector3.ZERO  # where the hand is heading, in camera space (eased)
+	var local := Vector3.ZERO   # a free hand's position relative to the body
 
 
 func _ready() -> void:
@@ -65,6 +75,10 @@ func _ready() -> void:
 		h.visual = _make_hand_visual(left)
 		_hands.append(h)
 	_build_hud()
+	_last_body_pos = global_position
+	if network:
+		network.hit_received.connect(_on_hit)
+		network.settings_changed.connect(_on_settings_changed)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
@@ -78,7 +92,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 			return
 		var i := 0 if event.button_index == MOUSE_BUTTON_LEFT else 1
-		_hands[i].held = event.pressed
+		_hands[i].held = event.pressed and not _rag.active
 		if event.pressed:
 			_click(i)
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
@@ -87,9 +101,22 @@ func _unhandled_input(event: InputEvent) -> void:
 			h.held = false
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_F1:
 		_help.visible = not _help.visible
+	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F:
+		toggle_ragdoll()
 
 
 func _physics_process(delta: float) -> void:
+	_no_grip = maxf(_no_grip - delta, 0.0)
+	if _rag.active:
+		_rag.step_body(self, delta, gravity)
+		var limp := _rag.step_hands(camera.global_position, delta, gravity)
+		for i in 2:
+			_hands[i].pos = limp[i]
+			_hands[i].touching = false
+			_hands[i].initialised = false
+		_after_move(delta)
+		return
+
 	# --- Hands: solid spheres, held-out hands can grab and drag the body ---
 	var push := Vector3.ZERO
 	var touch_count := 0
@@ -97,6 +124,9 @@ func _physics_process(delta: float) -> void:
 	for i in 2:
 		var h := _hands[i]
 		var target := _hand_target(i, delta)
+		# A free hand travels with the body, so flying doesn't drag it through the world.
+		if h.initialised and not h.touching:
+			h.pos = global_transform * h.local
 		if not h.initialised:
 			_place_hand(h, target)
 			h.initialised = true
@@ -112,8 +142,8 @@ func _physics_process(delta: float) -> void:
 			contact = _sweep(h.pos, motion)
 			if contact == null and _overlaps(target):
 				contact = h.pos
-		if contact == null:
-			h.pos = target
+		if contact == null or _no_grip > 0.0:
+			h.pos = target if contact == null else h.pos
 			h.touching = false
 			continue
 		var first_touch := not h.touching
@@ -140,12 +170,67 @@ func _physics_process(delta: float) -> void:
 			_launch()
 		_walk(delta)
 	_was_touching = touch_count > 0
+	_after_move(delta)
 
+
+func _after_move(delta: float) -> void:
+	_body_velocity = (global_position - _last_body_pos) / maxf(delta, 0.0001)
+	_last_body_pos = global_position
+	for h in _hands:
+		if not h.touching:
+			h.local = global_transform.affine_inverse() * h.pos
+	if not _rag.active:
+		_puncher.update([_hands[0].pos, _hands[1].pos], _body_velocity, delta, remote, network)
 	if global_position.y < respawn_height:
+		_rag.stop()
 		global_transform = _spawn
 		velocity = Vector3.ZERO
 		for h in _hands:
 			h.initialised = false
+
+
+# --- Ragdoll (F) ----------------------------------------------------------------
+
+func toggle_ragdoll() -> void:
+	if _rag.active:
+		_rag.stop()
+		velocity = Vector3.ZERO
+		camera.rotation.z = 0.0
+		for h in _hands:
+			h.initialised = false
+			h.touching = false
+		_puncher.reset()
+	elif network == null or network.ragdoll_enabled:
+		velocity = _body_velocity
+		_rag.start(self, camera.global_position, [_hands[0].pos, _hands[1].pos])
+		for h in _hands:
+			h.touching = false
+			h.held = false
+
+
+func is_ragdolled() -> bool:
+	return _rag.active
+
+
+func _on_settings_changed() -> void:
+	if _rag.active and network and not network.ragdoll_enabled:
+		toggle_ragdoll()
+
+
+## What other players see as your head: tumbling while ragdolled.
+func get_head_pose() -> Transform3D:
+	if _rag.active:
+		return _rag.head_pose(camera.global_position)
+	return camera.global_transform
+
+
+func _on_hit(_from: int, v: Vector3) -> void:
+	for h in _hands:
+		h.touching = false
+	_no_grip = 0.25
+	_velocity_history.clear()
+	_was_touching = false
+	velocity = _body_velocity.limit_length(3.0) + v * (1.3 if _rag.active else 1.0)
 
 
 func _walk(delta: float) -> void:
@@ -213,6 +298,9 @@ func _hand_target(i: int, delta: float) -> Vector3:
 
 func _process(delta: float) -> void:
 	_walk_phase += delta * (2.0 + Vector2(velocity.x, velocity.z).length() * 2.2)
+	if _rag.active:
+		var up := _rag.tilt.y
+		camera.rotation.z = lerpf(camera.rotation.z, clampf(-up.x * 1.2, -0.9, 0.9), clampf(5.0 * delta, 0, 1))
 	for h in _hands:
 		h.visual.global_transform = Transform3D(camera.global_basis, h.pos)
 
@@ -269,7 +357,7 @@ func _build_hud() -> void:
 	cross.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	layer.add_child(cross)
 	_help = Label.new()
-	_help.text = "WASD move   Space jump   Shift run   Mouse look\nHold left / right mouse: reach out with that hand. Grab the ground or a wall\nand move the mouse to swing yourself, let go to fly (like VR)\nClick the computer's keys to type a room code, then JOIN\nEsc frees the mouse   F1 hides this"
+	_help.text = "WASD move   Space jump   Shift run   Mouse look\nHold left / right mouse: reach out with that hand. Grab the ground or a wall\nand move the mouse to swing yourself, let go to fly (like VR). Swing a hand into someone to punch\nF ragdoll on/off\nClick the computer's keys to type a room code, then JOIN\nEsc frees the mouse   F1 hides this"
 	_help.add_theme_font_size_override("font_size", 16)
 	_help.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	_help.add_theme_constant_override("outline_size", 5)

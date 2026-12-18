@@ -25,6 +25,8 @@ extends CharacterBody3D
 @export var respawn_height := -25.0
 
 const VELOCITY_HISTORY := 4
+const Ragdoll := preload("res://scripts/ragdoll.gd")
+const Puncher := preload("res://scripts/puncher.gd")
 const WORLD_MASK := 1
 
 @onready var origin: XROrigin3D = $XROrigin3D
@@ -43,6 +45,16 @@ var _height_stick_ready := true
 const SETTINGS_PATH := "user://settings.cfg"
 var _spawn: Transform3D
 var _tap_sound: AudioStreamWAV
+var _rag := Ragdoll.new()
+var _puncher := Puncher.new()
+var _no_grip := 0.0                 # after being punched, hands can't grab for a moment
+var _last_body_pos := Vector3.ZERO
+var _body_velocity := Vector3.ZERO  # how fast the body actually moved last frame
+var _vignette: ShaderMaterial
+var _vignette_amount := 0.0
+var _punch_sound: AudioStreamWAV
+@onready var network: Node = get_node_or_null("../Network")
+@onready var remote: Node = get_node_or_null("../RemotePlayers")
 
 
 class Hand:
@@ -50,6 +62,7 @@ class Hand:
 	var visual: Node3D
 	var audio: AudioStreamPlayer3D
 	var pos := Vector3.ZERO          # where the hand really is (world space)
+	var local := Vector3.ZERO        # a free hand's position relative to the body
 	var last_target := Vector3.ZERO  # controller position last frame, in body space
 	var touching := false
 	var initialised := false
@@ -69,10 +82,18 @@ func _ready() -> void:
 	floor_max_angle = deg_to_rad(50)
 	_tap_sound = _make_tap_sound()
 
+	_punch_sound = _make_tap_sound(70.0)
+	_build_vignette()
+	_last_body_pos = global_position
+	_puncher.punched.connect(_on_punched)
+	if network:
+		network.hit_received.connect(_on_hit)
+		network.settings_changed.connect(_on_settings_changed)
+
 	for ctrl_name in ["LeftController", "RightController"]:
 		var hand := Hand.new()
 		hand.controller = origin.get_node(ctrl_name)
-		hand.controller.button_pressed.connect(_on_button_pressed)
+		hand.controller.button_pressed.connect(_on_button_pressed.bind(ctrl_name == "LeftController"))
 		hand.visual = _make_hand_visual(ctrl_name == "LeftController")
 		hand.audio = AudioStreamPlayer3D.new()
 		hand.audio.stream = _tap_sound
@@ -89,6 +110,20 @@ func _physics_process(delta: float) -> void:
 	_snap_turn()
 	_height_stick()
 
+	_no_grip = maxf(_no_grip - delta, 0.0)
+
+	if _rag.active:
+		for hand in _hands:
+			_resolve_pose(hand)
+		_rag.step_body(self, delta, gravity)
+		var limp := _rag.step_hands(camera.global_position, delta, gravity)
+		for i in 2:
+			_hands[i].pos = limp[i]
+			_hands[i].touching = false
+			_hands[i].initialised = false
+		_after_move(delta)
+		return
+
 	var push := Vector3.ZERO
 	var touch_count := 0
 	var max_step := max_push_speed * delta
@@ -97,6 +132,12 @@ func _physics_process(delta: float) -> void:
 		_resolve_pose(hand)
 		var target := _hand_target(hand)
 		var local_target := global_transform.affine_inverse() * target
+
+		# A free hand travels with the body. Only your arm's own movement is
+		# swept through the world, so flying fast doesn't drag your hands into
+		# the ground behind you (that used to grab and stop you).
+		if hand.initialised and not hand.touching:
+			hand.pos = global_transform * hand.local
 
 		if not hand.initialised:
 			_place_hand(hand, target)
@@ -133,8 +174,8 @@ func _physics_process(delta: float) -> void:
 				# The hand stays put (it was checked to be outside above).
 				contact = hand.pos
 
-		if contact == null:
-			hand.pos = target
+		if contact == null or _no_grip > 0.0:
+			hand.pos = target if contact == null else hand.pos
 			hand.touching = false
 			continue
 
@@ -168,7 +209,17 @@ func _physics_process(delta: float) -> void:
 		move_and_slide()
 
 	_was_touching = touch_count > 0
+	_after_move(delta)
 
+
+func _after_move(delta: float) -> void:
+	_body_velocity = (global_position - _last_body_pos) / maxf(delta, 0.0001)
+	_last_body_pos = global_position
+	for hand in _hands:
+		if not hand.touching:
+			hand.local = global_transform.affine_inverse() * hand.pos
+	if not _rag.active:
+		_puncher.update([_hands[0].pos, _hands[1].pos], _body_velocity, delta, remote, network)
 	if global_position.y < respawn_height:
 		_respawn()
 
@@ -184,12 +235,23 @@ func _place_hand(hand: Hand, target: Vector3) -> void:
 	hand.touching = false
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	# Visual hands are drawn where the physics hand is, not where the controller is,
 	# so they stay on the surface when you push.
 	for hand in _hands:
 		var t := hand.controller.global_transform
 		hand.visual.global_transform = Transform3D(t.basis, hand.pos)
+	# Comfort: darken the edges of your view while the world moves fast around
+	# you (swinging, flying, being punched, ragdoll). Less motion in your side
+	# vision means much less motion sickness.
+	var want := 0.0
+	if network == null or network.comfort_enabled:
+		want = clampf((_body_velocity.length() - 1.5) / 5.0, 0.0, 1.0) * 0.85
+		if _rag.active:
+			want = maxf(want, 0.55)
+	_vignette_amount = lerpf(_vignette_amount, want, clampf(6.0 * delta, 0.0, 1.0))
+	_vignette.set_shader_parameter("amount", _vignette_amount)
+	_vignette.get_meta("node").visible = _vignette_amount > 0.01
 
 
 # --- Helpers --------------------------------------------------------------
@@ -290,6 +352,7 @@ func _on_hand_hit(hand: Hand, speed: float) -> void:
 
 
 func _respawn() -> void:
+	_rag.stop()
 	global_transform = _spawn
 	velocity = Vector3.ZERO
 	_velocity_history.clear()
@@ -329,7 +392,7 @@ func _make_hand_visual(left: bool) -> Node3D:
 	return root
 
 
-func _make_tap_sound() -> AudioStreamWAV:
+func _make_tap_sound(freq := 140.0) -> AudioStreamWAV:
 	# A short, soft "thump" made in code so the project needs no audio files.
 	var rate := 22050
 	var length := int(rate * 0.09)
@@ -338,7 +401,7 @@ func _make_tap_sound() -> AudioStreamWAV:
 	for i in length:
 		var t := float(i) / rate
 		var env := exp(-t * 55.0)
-		var s := (sin(TAU * 140.0 * t) * 0.7 + sin(TAU * 310.0 * t) * 0.2 + randf_range(-0.25, 0.25) * exp(-t * 200.0)) * env
+		var s := (sin(TAU * freq * t) * 0.7 + sin(TAU * freq * 2.2 * t) * 0.2 + randf_range(-0.25, 0.25) * exp(-t * 200.0)) * env
 		data.encode_s16(i * 2, int(clampf(s, -1.0, 1.0) * 30000))
 	var wav := AudioStreamWAV.new()
 	wav.format = AudioStreamWAV.FORMAT_16_BITS
@@ -375,9 +438,102 @@ func _calibrate_height() -> void:
 	print("Height calibrated: real eye height %.2f m -> origin offset %.2f m" % [camera.position.y, origin.position.y])
 
 
-func _on_button_pressed(button: String) -> void:
-	if button == "by_button":
-		_calibrate_height()
+func _on_button_pressed(button: String, left: bool) -> void:
+	if button != "by_button":
+		return
+	if left:
+		_calibrate_height()  # Y: stand up straight and press to reset your height
+	else:
+		toggle_ragdoll()     # B: go limp / get back up
+
+
+# --- Ragdoll ----------------------------------------------------------------
+
+func toggle_ragdoll() -> void:
+	if _rag.active:
+		_rag.stop()
+		velocity = Vector3.ZERO
+		for hand in _hands:
+			hand.initialised = false
+			hand.touching = false
+		_puncher.reset()
+	elif network == null or network.ragdoll_enabled:
+		velocity = _body_velocity
+		_rag.start(self, camera.global_position, [_hands[0].pos, _hands[1].pos])
+		for hand in _hands:
+			hand.touching = false
+
+
+func is_ragdolled() -> bool:
+	return _rag.active
+
+
+func _on_settings_changed() -> void:
+	if _rag.active and network and not network.ragdoll_enabled:
+		toggle_ragdoll()
+
+
+## What other players see as your head: tumbling while ragdolled.
+func get_head_pose() -> Transform3D:
+	if _rag.active:
+		return _rag.head_pose(camera.global_position)
+	return camera.global_transform
+
+
+# --- Punching -----------------------------------------------------------------
+
+func _on_punched(_target: int, hand_index: int, strength: float) -> void:
+	var hand := _hands[hand_index]
+	hand.controller.trigger_haptic_pulse(&"haptic", 0.0, clampf(strength / 6.0, 0.4, 1.0), 0.12, 0.0)
+	hand.audio.stream = _punch_sound
+	hand.audio.volume_db = 0.0
+	hand.audio.play()
+	hand.audio.finished.connect(func(): hand.audio.stream = _tap_sound, CONNECT_ONE_SHOT)
+
+
+func _on_hit(_from: int, v: Vector3) -> void:
+	# Someone punched you: let go of everything and fly.
+	for hand in _hands:
+		hand.touching = false
+		hand.controller.trigger_haptic_pulse(&"haptic", 0.0, 0.8, 0.15, 0.0)
+	_no_grip = 0.25
+	_velocity_history.clear()
+	_was_touching = false
+	velocity = _body_velocity.limit_length(3.0) + v * (1.3 if _rag.active else 1.0)
+	_hands[0].audio.stream = _punch_sound
+	_hands[0].audio.play()
+	_hands[0].audio.finished.connect(func(): _hands[0].audio.stream = _tap_sound, CONNECT_ONE_SHOT)
+
+
+# --- Comfort vignette -----------------------------------------------------------
+
+func _build_vignette() -> void:
+	var shader := Shader.new()
+	shader.code = """
+shader_type spatial;
+render_mode unshaded, blend_mix, depth_test_disabled, cull_disabled, shadows_disabled, fog_disabled;
+uniform float amount = 0.0;
+void fragment() {
+	float r = distance(SCREEN_UV, vec2(0.5)) * 2.0;
+	float edge = mix(1.4, 0.35, amount);
+	ALBEDO = vec3(0.0);
+	ALPHA = smoothstep(edge - 0.35, edge, r) * clamp(amount * 1.4, 0.0, 1.0);
+}
+"""
+	_vignette = ShaderMaterial.new()
+	_vignette.shader = shader
+	_vignette.render_priority = 100
+	var quad := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(1.0, 1.0)
+	quad.mesh = qm
+	quad.material_override = _vignette
+	quad.position = Vector3(0, 0, -0.08)
+	quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	quad.extra_cull_margin = 10.0
+	quad.visible = false
+	camera.add_child(quad)
+	_vignette.set_meta("node", quad)
 
 
 # --- Height adjust (left thumbstick up/down) ------------------------------
