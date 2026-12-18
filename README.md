@@ -20,14 +20,19 @@ screen is turned off in `project.godot`.
 
 ## Getting the APK
 
-Every push to `main` triggers GitHub Actions, which builds the APK
-(`.github/workflows/build-quest.yml`, about 5 minutes).
+GitHub Actions builds the APK (`.github/workflows/build-quest.yml`, about 5 minutes).
+Download `MonkeyGame.apk` from the **Releases** page.
 
-1. Open the repo on GitHub, then **Releases** (right side of the page).
-2. Download `MonkeyGame.apk` from the newest `build-N` release.
+### Versions
 
-You can also start a build without pushing: go to **Actions**, pick
-**Build Quest APK**, then **Run workflow**.
+The `VERSION` file holds the version being worked on (for example `0.0.4`).
+
+| What you do | What you get |
+|---|---|
+| Push to `main` | Pre-release **Monkey Game 0.0.4 build 1**, then **build 2**, and so on |
+| **Actions** → **Build Quest APK** → **Run workflow**, then choose **release** | Release **Monkey Game 0.0.4**. `VERSION` moves to `0.0.5` and the build number starts again at 1 |
+
+To jump to a bigger version (say `0.1.0`), edit `VERSION` before the next push.
 
 ## Sideloading onto the Quest 3S
 

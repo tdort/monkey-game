@@ -1,13 +1,31 @@
 name: Build Quest APK
 
+# Versioning
+#   VERSION file      = the version being worked on (e.g. 0.0.4)
+#   push to main      -> pre-release "Monkey Game 0.0.4 build N" (N counts up from 1)
+#   Run workflow with "release" -> "Monkey Game 0.0.4", then VERSION bumps to 0.0.5
+#                        and the build counter starts again at 1.
+
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "README.md"
   pull_request:
   workflow_dispatch:
+    inputs:
+      kind:
+        description: "build = test build (pre-release), release = publish this version"
+        type: choice
+        options: [build, release]
+        default: build
 
 permissions:
   contents: write
+
+concurrency:
+  group: quest-build-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   GODOT_VERSION: "4.7.2"
@@ -19,6 +37,28 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
+
+      - name: Work out version and name
+        id: ver
+        env:
+          KIND: ${{ github.event.inputs.kind || 'build' }}
+        run: |
+          V="$(tr -d ' \n\r' < VERSION)"
+          if [ "$KIND" = "release" ]; then
+            if git ls-remote --exit-code --tags origin "refs/tags/v$V" > /dev/null; then
+              echo "::error::v$V is already released. Change VERSION first."; exit 1
+            fi
+            TAG="v$V"; NAME="Monkey Game $V"; VNAME="$V"; PRE=false
+          else
+            N=$(( $(git ls-remote --tags origin "refs/tags/v$V-build.*" | wc -l) + 1 ))
+            TAG="v$V-build.$N"; NAME="Monkey Game $V build $N"; VNAME="$V-build.$N"; PRE=true
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "vname=$VNAME" >> "$GITHUB_OUTPUT"
+          echo "pre=$PRE" >> "$GITHUB_OUTPUT"
+          echo "### $NAME" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Set up Java 17
         uses: actions/setup-java@v5
@@ -51,24 +91,39 @@ jobs:
       - name: Build APK
         env:
           VERSION_CODE: ${{ github.run_number }}
-          VERSION_NAME: 0.1.${{ github.run_number }}
+          VERSION_NAME: ${{ steps.ver.outputs.vname }}
         run: ./tools/build_apk.sh
 
       - name: Upload APK (run artifact)
         uses: actions/upload-artifact@v4
         with:
-          name: MonkeyGame-${{ github.run_number }}
+          name: ${{ steps.ver.outputs.name }}
           path: build/MonkeyGame.apk
           if-no-files-found: error
 
-      - name: Publish as a GitHub release
+      - name: Publish GitHub release
         if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: build-${{ github.run_number }}
-          name: Monkey Game build ${{ github.run_number }}
+          tag_name: ${{ steps.ver.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: ${{ steps.ver.outputs.name }}
+          prerelease: ${{ steps.ver.outputs.pre }}
+          make_latest: ${{ steps.ver.outputs.pre == 'false' }}
           body: |
-            Quest APK built from ${{ github.sha }}.
-            Sideload it with SideQuest or `adb install -r MonkeyGame.apk` (see README).
+            ${{ steps.ver.outputs.name }} for Meta Quest, built from ${{ github.sha }}.
+            Sideload with SideQuest or `adb install -r MonkeyGame.apk` (see README).
           files: build/MonkeyGame.apk
-          make_latest: true
+
+      - name: Start next version (after a release)
+        if: steps.ver.outputs.pre == 'false' && github.event_name != 'pull_request'
+        run: |
+          V="${{ steps.ver.outputs.version }}"
+          NEXT="$(echo "$V" | awk -F. '{print $1"."$2"."$3+1}')"
+          echo "$NEXT" > VERSION
+          git config user.name "github-actions[bot]"
+          git config user.email "41898+github-actions[bot]@users.noreply.github.com"
+          git add VERSION
+          git commit -m "Start $NEXT [skip ci]"
+          git pull --rebase origin "${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
