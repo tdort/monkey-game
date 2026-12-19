@@ -114,12 +114,6 @@ func _build_caves(c: Vector3) -> void:
 		var p := _spot(c, 6.0, ZONE_RADIUS - 6.0)
 		var cr := _box(p + Vector3(0, 0.9, 0), Vector3(0.5, 1.8, 0.5), "crystal")
 		cr.rotation = Vector3(_rng.randf_range(-0.4, 0.4), _rng.randf() * TAU, _rng.randf_range(-0.4, 0.4))
-	var glow := OmniLight3D.new()
-	glow.position = c + Vector3(0, 6, 0)
-	glow.light_color = Color(0.5, 0.8, 1.0)
-	glow.light_energy = 1.2
-	glow.omni_range = 22.0
-	add_child(glow)
 
 
 # --- Pieces -------------------------------------------------------------------
@@ -174,20 +168,16 @@ func _tunnel(a: Vector3, b: Vector3, label_a: String, label_b: String) -> void:
 		_box(Vector3(0, h - 0.25, z), Vector3(w, 0.3, 0.3), "wood", true, false, t)
 		_box(Vector3(-w * 0.5 + 0.15, h * 0.5, z), Vector3(0.3, h, 0.3), "wood", true, false, t)
 		_box(Vector3(w * 0.5 - 0.15, h * 0.5, z), Vector3(0.3, h, 0.3), "wood", true, false, t)
-	for z in [-length * 0.3, length * 0.3]:
-		var lamp := OmniLight3D.new()
-		lamp.position = Vector3(0, h - 0.8, z)
-		lamp.light_color = Color(1.0, 0.75, 0.45)
-		lamp.light_energy = 1.6
-		lamp.omni_range = length * 0.45
-		t.add_child(lamp)
+	# Glowing lamps only, no real lights: big point lights on the Quest's mobile
+	# renderer cost a lot and made the view stutter in the tunnels.
+	for z in [-length * 0.3, -length * 0.1, length * 0.1, length * 0.3]:
 		var bulb := MeshInstance3D.new()
 		var bm := SphereMesh.new()
 		bm.radius = 0.12
 		bm.height = 0.24
 		bulb.mesh = bm
 		bulb.material_override = _mats["lamp"]
-		bulb.position = lamp.position
+		bulb.position = Vector3(0, h - 0.8, z)
 		t.add_child(bulb)
 	# Signs over each end, facing out of the tunnel: the end at b points back to
 	# where you came from, the end at a points to where the tunnel goes.
