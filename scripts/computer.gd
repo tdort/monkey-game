@@ -190,7 +190,11 @@ func press_index(i: int, hand) -> void:
 func _next_accessory() -> void:
 	if accessories == null:
 		return
-	var ids: Array = [""] + accessories.available_ids()
+	# Only accessories you own (buy them at the ruby shop).
+	var ids: Array = [""]
+	for id in network.owned:
+		if not accessories.get_item(id).is_empty():
+			ids.append(id)
 	var i := ids.find(network.accessory)
 	network.set_accessory(ids[(i + 1) % ids.size()] if i >= 0 else ids[min(1, ids.size() - 1)])
 
@@ -225,7 +229,7 @@ func _refresh() -> void:
 	if accessories and network.accessory != "":
 		var item: Dictionary = accessories.get_item(network.accessory)
 		wearing = item.get("name", network.accessory.to_upper())
-	lines.append("WEARING: " + wearing)
+	lines.append("WEARING: %s    RUBIES: %d" % [wearing, network.rubies])
 	lines.append("RAGDOLL: %s (B ON VR, F ON PC)" % ("ON" if network.ragdoll_enabled else "OFF"))
 	lines.append("COMFORT VIGNETTE: " + ("ON" if network.comfort_enabled else "OFF"))
 	var voice := get_node_or_null("../Voice")
@@ -384,7 +388,7 @@ func _refresh_board() -> void:
 	else:
 		lines.append("NOT AVAILABLE")
 	lines.append("")
-	lines.append("TAP WEAR TO PUT ONE ON")
+	lines.append("BUY THEM AT THE RUBY SHOP, TAP WEAR TO PUT ONE ON")
 	_board.text = "\n".join(lines)
 
 

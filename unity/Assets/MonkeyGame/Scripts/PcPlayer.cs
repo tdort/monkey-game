@@ -352,6 +352,11 @@ namespace MonkeyGame
 
         void Click(int i)
         {
+            if (Shop.I != null)
+            {
+                int b = Shop.I.RayButton(_camera.transform.position, _camera.transform.forward, clickReach);
+                if (b >= 0) { Shop.I.PressIndex(b, i); return; }
+            }
             var computer = Computer.I;
             if (computer == null) return;
             int key = computer.RayKey(_camera.transform.position, _camera.transform.forward, clickReach);
@@ -444,7 +449,7 @@ namespace MonkeyGame
                     "Hold left / right mouse: reach out with that hand. Grab the ground or a wall\n" +
                     "and move the mouse to swing yourself, let go to fly (like VR). Swing a hand into someone to punch\n" +
                     "F ragdoll on/off   M mute / unmute mic\n" +
-                    "Click the computer's keys to type a room code, then JOIN\n" +
+                    "Click the computer's keys to type a room code, then JOIN. Click BUY at the ruby shop\n" +
                     "Esc frees the mouse   F1 hides this";
                 Shadowed(new Rect(16 * scale, 16 * scale, Screen.width, Screen.height), text, _helpStyle);
             }

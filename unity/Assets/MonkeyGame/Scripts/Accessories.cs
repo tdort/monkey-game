@@ -27,9 +27,12 @@ namespace MonkeyGame
             public string id, name, shape;
             public Color color;
             public double drop, until = -1;
+            public int price = DefaultPrice;
         }
 
+        public const int DefaultPrice = 250;
         public readonly List<Item> items = new List<Item>();
+        public bool loaded; // true once the list (and the server clock) came in
         public string status = "LOADING...";
         public event Action Changed;
         public string url = ServerConfig.AccessoriesUrl;
@@ -97,11 +100,13 @@ namespace MonkeyGame
                     id = id, shape = shape, color = c, drop = drop,
                     name = Json.Text(a, "name", id).ToUpperInvariant(),
                     until = a.ContainsKey("until") ? ParseIso(Json.Text(a, "until")) : -1,
+                    price = Mathf.Max((int)Json.Num(a, "price", DefaultPrice), 0),
                 });
             }
             parsed.Sort((x, y) => x.drop.CompareTo(y.drop));
             items.Clear();
             items.AddRange(parsed);
+            loaded = true;
             status = "OK";
             Fire();
         }
@@ -151,7 +156,13 @@ namespace MonkeyGame
             return o;
         }
 
-        static string Countdown(double seconds)
+        /// <summary>Today's date in UTC ("2026-12-19"), by the server's clock once known.</summary>
+        public string UtcDate()
+        {
+            return new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(Now()).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        }
+
+        public static string Countdown(double seconds)
         {
             long s = (long)Math.Ceiling(seconds);
             long d = s / 86400, h = s % 86400 / 3600, m = s % 3600 / 60, sec = s % 60;

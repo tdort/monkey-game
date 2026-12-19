@@ -69,8 +69,16 @@ east (boulders, a rock roof, glowing crystals). Signs over each tunnel say where
 
 ## Accessories
 
-The sign next to the computer counts down to accessory drops. When one is out, tap
-**WEAR** on the computer to put it on; other players see it on your gorilla.
+The sign next to the computer counts down to accessory drops. When one drops it goes on
+sale at the **ruby shop**, the stand to the left of spawn. Press its button once (it says
+**SURE?**), then again to buy it. Bought accessories are yours forever, even after they
+leave the shop: press their button, or **WEAR** on the computer, to put them on or take
+them off. Other players see them on your gorilla. VR: push the button down with a hand.
+PC: click it.
+
+**Rubies:** you start with 500 and get 100 more every day you play (UTC days, using the
+server's clock). Prices come from the `price` field in the drop list (250 if not set).
+Rubies and bought accessories are saved on the device, so reinstalling resets them.
 
 The drop list is downloaded from `https://api.monkeygame.cc.cd/v1/accessoriesdropdata.json`
 (served by the game server's API port, see the `monkey-game-gs` README). To use another

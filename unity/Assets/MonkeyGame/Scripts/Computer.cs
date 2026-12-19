@@ -184,8 +184,9 @@ namespace MonkeyGame
         {
             var acc = Accessories.I;
             if (acc == null) return;
+            // Only accessories you own (buy them at the ruby shop).
             var ids = new List<string> { "" };
-            ids.AddRange(acc.AvailableIds());
+            foreach (var id in GameSettings.Owned) if (acc.Get(id) != null) ids.Add(id);
             int i = ids.IndexOf(GameSettings.Accessory);
             GameSettings.Accessory = i >= 0 ? ids[(i + 1) % ids.Count] : ids[Mathf.Min(1, ids.Count - 1)];
             Net.I.SendProfile();
@@ -222,7 +223,7 @@ namespace MonkeyGame
                 var item = Accessories.I != null ? Accessories.I.Get(GameSettings.Accessory) : null;
                 wearing = item != null ? item.name : GameSettings.Accessory.ToUpperInvariant();
             }
-            lines.Add("WEARING: " + wearing);
+            lines.Add("WEARING: " + wearing + "    RUBIES: " + GameSettings.Rubies);
             lines.Add("RAGDOLL: " + (GameSettings.Ragdoll ? "ON" : "OFF") + " (B ON VR, F ON PC)");
             lines.Add("COMFORT VIGNETTE: " + (GameSettings.Comfort ? "ON" : "OFF"));
             string mic = GameSettings.Mic ? (Voice.I != null && Voice.I.micRunning ? "ON" : "ON (NO MICROPHONE)") : "OFF (MUTED)";
@@ -240,7 +241,7 @@ namespace MonkeyGame
             if (Accessories.I != null) lines.AddRange(Accessories.I.BoardLines());
             else lines.Add("NOT AVAILABLE");
             lines.Add("");
-            lines.Add("TAP WEAR TO PUT ONE ON");
+            lines.Add("BUY THEM AT THE RUBY SHOP, TAP WEAR TO PUT ONE ON");
             lines.RemoveAll(l => l.Length == 0);
             Art.SetText(_board, string.Join("\n", lines.ToArray()));
         }

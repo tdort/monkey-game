@@ -30,6 +30,12 @@ var accessory := ""             # worn accessory id, "" = none
 var ragdoll_enabled := true     # B (VR) / F (PC) toggles ragdoll when this is on
 var comfort_enabled := true     # VR: darken the edges of your view when moving fast
 var mic_enabled := true         # open mic voice chat; MIC on the computer mutes
+# Rubies (shop currency) and the accessories you own. Saved on this device.
+const START_RUBIES := 500
+const DAILY_RUBIES := 100
+var rubies := START_RUBIES
+var owned: Array[String] = []
+var last_daily := ""            # UTC date ("2026-12-19") of the last daily reward
 var mic_gain := 1.0             # your own mic volume, 0.5 - 4.0 (50% - 400%)
 var state := State.OFFLINE
 var my_id := -1
@@ -106,6 +112,34 @@ func next_color() -> void:
 	player_color = COLORS[(i + 1) % COLORS.size()]
 	_save_profile()
 	_send_profile()
+
+
+# --- Rubies and the shop ---------------------------------------------------------
+
+func owns(id: String) -> bool:
+	return owned.has(id)
+
+
+## Buys an accessory. Returns false if you already own it or can't afford it.
+func buy(id: String, price: int) -> bool:
+	if id.is_empty() or owns(id) or price < 0 or rubies < price:
+		return false
+	rubies -= price
+	owned.append(id)
+	_save_profile()
+	settings_changed.emit()
+	return true
+
+
+## Gives the daily rubies once per UTC day. today = "YYYY-MM-DD". Returns rubies given.
+func claim_daily(today: String) -> int:
+	if today.is_empty() or today == last_daily:
+		return 0
+	last_daily = today
+	rubies += DAILY_RUBIES
+	_save_profile()
+	settings_changed.emit()
+	return DAILY_RUBIES
 
 
 func set_accessory(id: String) -> void:
@@ -350,6 +384,17 @@ func _load_profile() -> void:
 	comfort_enabled = cfg.get_value("settings", "comfort", true)
 	mic_enabled = cfg.get_value("settings", "mic", true)
 	mic_gain = clampf(float(cfg.get_value("settings", "mic_gain", 1.0)), MIC_GAIN_MIN, MIC_GAIN_MAX)
+	if cfg.has_section_key("wallet", "rubies"):
+		rubies = int(cfg.get_value("wallet", "rubies", START_RUBIES))
+		owned.assign(cfg.get_value("wallet", "owned", []))
+		last_daily = str(cfg.get_value("wallet", "last_daily", ""))
+	else:
+		# First time with the shop: keep whatever you were already wearing.
+		rubies = START_RUBIES
+		owned.clear()
+		if not accessory.is_empty():
+			owned.append(accessory)
+		_save_profile()
 	if player_name.is_empty():
 		player_name = "MONKE%04d" % (randi() % 10000)
 		_save_profile()
@@ -365,4 +410,7 @@ func _save_profile() -> void:
 	cfg.set_value("settings", "comfort", comfort_enabled)
 	cfg.set_value("settings", "mic", mic_enabled)
 	cfg.set_value("settings", "mic_gain", mic_gain)
+	cfg.set_value("wallet", "rubies", rubies)
+	cfg.set_value("wallet", "owned", owned)
+	cfg.set_value("wallet", "last_daily", last_daily)
 	cfg.save(SETTINGS_PATH)

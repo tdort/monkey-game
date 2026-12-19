@@ -127,6 +127,7 @@ func _physics_process(delta: float) -> void:
 	var push := Vector3.ZERO
 	var touch_count := 0
 	var max_step := max_push_speed * delta
+	var new_contact := false
 
 	for hand in _hands:
 		_resolve_pose(hand)
@@ -181,6 +182,7 @@ func _physics_process(delta: float) -> void:
 
 		if not hand.touching:
 			_on_hand_hit(hand, motion.length() / delta)
+			new_contact = true
 		hand.pos = contact
 		hand.touching = true
 		push += (hand.pos - target).limit_length(max_step)
@@ -193,10 +195,16 @@ func _physics_process(delta: float) -> void:
 		floor_snap_length = 0.0
 		velocity = (push / touch_count) / delta
 		move_and_slide()
-		var moved := ((global_position - before) / delta).limit_length(max_push_speed)
-		_velocity_history.append(moved)
-		if _velocity_history.size() > VELOCITY_HISTORY:
-			_velocity_history.pop_front()
+		if new_contact:
+			# A hand just landed. This frame's push only lifts the hand back out of
+			# the surface you fell onto. Counting it as arm movement made landing on
+			# your hands bounce you back up, so it's left out and you just stop.
+			_velocity_history.clear()
+		else:
+			var moved := ((global_position - before) / delta).limit_length(max_push_speed)
+			_velocity_history.append(moved)
+			if _velocity_history.size() > VELOCITY_HISTORY:
+				_velocity_history.pop_front()
 		velocity = Vector3.ZERO
 	else:
 		if _was_touching:

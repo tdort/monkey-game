@@ -51,6 +51,12 @@ namespace MonkeyGame
             computer.transform.position = new Vector3(0f, 0f, 0.6f);
             computer.AddComponent<Computer>().Build();
 
+            // Ruby shop left of spawn, facing the spawn (Godot: x -3.2, turned 90 degrees)
+            var shop = new GameObject("Shop");
+            shop.transform.position = new Vector3(-3.2f, 0f, 0f);
+            shop.transform.rotation = Quaternion.Euler(0f, -90f, 0f);
+            shop.AddComponent<Shop>().Build();
+
             new GameObject("Voice").AddComponent<Voice>().Build();
         }
     }

@@ -310,6 +310,12 @@ func _process(delta: float) -> void:
 
 
 func _click(i: int) -> void:
+	var shop := get_node_or_null("../Shop")
+	if shop:
+		var b: int = shop.ray_button(camera.global_position, -camera.global_basis.z, click_reach)
+		if b >= 0:
+			shop.press_index(b, _hands[i])
+			return
 	var computer := get_node_or_null("../Computer")
 	if computer == null:
 		return
@@ -373,7 +379,7 @@ func _build_hud() -> void:
 	cross.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	layer.add_child(cross)
 	_help = Label.new()
-	_help.text = "WASD move   Space jump   Shift run   Mouse look\nHold left / right mouse: reach out with that hand. Grab the ground or a wall\nand move the mouse to swing yourself, let go to fly (like VR). Swing a hand into someone to punch\nF ragdoll on/off   M mute / unmute mic\nClick the computer's keys to type a room code, then JOIN\nEsc frees the mouse   F1 hides this"
+	_help.text = "WASD move   Space jump   Shift run   Mouse look\nHold left / right mouse: reach out with that hand. Grab the ground or a wall\nand move the mouse to swing yourself, let go to fly (like VR). Swing a hand into someone to punch\nF ragdoll on/off   M mute / unmute mic\nClick the computer's keys to type a room code, then JOIN. Click BUY at the ruby shop\nEsc frees the mouse   F1 hides this"
 	_help.add_theme_font_size_override("font_size", 16)
 	_help.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	_help.add_theme_constant_override("outline_size", 5)

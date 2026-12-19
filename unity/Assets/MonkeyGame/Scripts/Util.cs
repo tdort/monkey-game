@@ -83,6 +83,59 @@ namespace MonkeyGame
             set { PlayerPrefs.SetFloat("mic_gain", Mathf.Clamp(Mathf.Round(value / MicGainStep) * MicGainStep, MicGainMin, MicGainMax)); PlayerPrefs.Save(); Fire(); }
         }
 
+        // --- Rubies (shop currency) and owned accessories, saved on this device ---
+        public const int StartRubies = 500, DailyRubies = 100;
+
+        public static int Rubies
+        {
+            get { InitWallet(); return PlayerPrefs.GetInt("rubies", StartRubies); }
+            set { PlayerPrefs.SetInt("rubies", Mathf.Max(value, 0)); PlayerPrefs.Save(); Fire(); }
+        }
+
+        public static List<string> Owned
+        {
+            get
+            {
+                InitWallet();
+                var list = new List<string>();
+                foreach (var id in PlayerPrefs.GetString("owned", "").Split(','))
+                    if (id.Length > 0) list.Add(id);
+                return list;
+            }
+        }
+
+        public static bool Owns(string id) { return id.Length > 0 && Owned.Contains(id); }
+
+        /// <summary>Buys an accessory. False if you already own it or can't afford it.</summary>
+        public static bool Buy(string id, int price)
+        {
+            if (id.Length == 0 || Owns(id) || price < 0 || Rubies < price) return false;
+            var owned = Owned;
+            owned.Add(id);
+            PlayerPrefs.SetString("owned", string.Join(",", owned.ToArray()));
+            Rubies = Rubies - price;
+            return true;
+        }
+
+        /// <summary>The daily rubies, once per UTC day. today = "YYYY-MM-DD". Returns rubies given.</summary>
+        public static int ClaimDaily(string today)
+        {
+            InitWallet();
+            if (today.Length == 0 || PlayerPrefs.GetString("last_daily", "") == today) return 0;
+            PlayerPrefs.SetString("last_daily", today);
+            Rubies = Rubies + DailyRubies;
+            return DailyRubies;
+        }
+
+        static void InitWallet()
+        {
+            if (PlayerPrefs.HasKey("rubies")) return;
+            PlayerPrefs.SetInt("rubies", StartRubies);
+            // First time with the shop: keep whatever you were already wearing.
+            PlayerPrefs.SetString("owned", PlayerPrefs.GetString("accessory", ""));
+            PlayerPrefs.Save();
+        }
+
         public static string Accessory
         {
             get { return PlayerPrefs.GetString("accessory", ""); }

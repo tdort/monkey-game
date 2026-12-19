@@ -213,6 +213,7 @@ namespace MonkeyGame
 
             Vector3 push = Vector3.zero;
             int touchCount = 0;
+            bool newContact = false;
             float maxStep = maxPushSpeed * dt;
 
             foreach (var hand in _hands)
@@ -256,7 +257,7 @@ namespace MonkeyGame
                     hand.touching = false;
                     continue;
                 }
-                if (!hand.touching) OnHandHit(hand, motion.magnitude / dt);
+                if (!hand.touching) { OnHandHit(hand, motion.magnitude / dt); newContact = true; }
                 hand.pos = contact;
                 hand.touching = true;
                 push += Vector3.ClampMagnitude(hand.pos - target, maxStep);
@@ -268,9 +269,18 @@ namespace MonkeyGame
             {
                 Vector3 before = transform.position;
                 _body.Move(push / touchCount);
-                Vector3 moved = Vector3.ClampMagnitude((transform.position - before) / dt, maxPushSpeed);
-                _history.Add(moved);
-                if (_history.Count > VelocityHistory) _history.RemoveAt(0);
+                if (newContact)
+                {
+                    // A hand just landed: this push only lifts it back out of the surface
+                    // you fell onto. Counting it made landing on your hands bounce you up.
+                    _history.Clear();
+                }
+                else
+                {
+                    Vector3 moved = Vector3.ClampMagnitude((transform.position - before) / dt, maxPushSpeed);
+                    _history.Add(moved);
+                    if (_history.Count > VelocityHistory) _history.RemoveAt(0);
+                }
                 _velocity = Vector3.zero;
             }
             else

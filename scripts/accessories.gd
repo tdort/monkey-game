@@ -8,7 +8,8 @@ extends Node
 ##   {"version": 1, "accessories": [
 ##     {"id": "party_hat", "name": "Party Hat", "shape": "cone",
 ##      "color": "#ff4fa3", "drop_at": "2026-12-18T20:00:00Z",
-##      "until": "2027-01-07T23:00:00Z"}   <- "until" is optional
+##      "until": "2027-01-07T23:00:00Z",   <- "until" is optional
+##      "price": 250}                      <- rubies in the shop, optional (default 250)
 ##   ]}
 ##
 ## Shapes: cone, top_hat, crown, sunglasses, cap, halo, bow. Times are UTC.
@@ -19,7 +20,9 @@ const ServerConfig := preload("res://scripts/server_config.gd")
 const REFRESH_SECONDS := 300.0
 const SHAPES := ["cone", "top_hat", "crown", "sunglasses", "cap", "halo", "bow"]
 
-var items: Array[Dictionary] = []   # {id, name, shape, color, drop, until}
+const DEFAULT_PRICE := 250
+var items: Array[Dictionary] = []   # {id, name, shape, color, drop, until, price}
+var loaded := false                 # true once the list (and the server clock) came in
 var status := "LOADING..."
 var _clock_offset := 0.0            # server time - our clock, from the Date header
 var _http: HTTPRequest
@@ -82,9 +85,11 @@ func _on_done(result: int, code: int, headers: PackedStringArray, body: PackedBy
 			"id": id, "name": str(a.get("name", id)).to_upper(), "shape": shape,
 			"color": Color.from_string(str(a.get("color", "#ffffff")), Color.WHITE),
 			"drop": drop, "until": until,
+			"price": maxi(int(a.get("price", DEFAULT_PRICE)), 0),
 		})
 	list.sort_custom(func(x, y): return x.drop < y.drop)
 	items = list
+	loaded = true
 	status = "OK"
 	changed.emit()
 
@@ -109,6 +114,11 @@ func available_ids() -> Array[String]:
 		if is_available(a.id):
 			out.append(a.id)
 	return out
+
+
+## Today's date in UTC ("2026-12-19"), using the server's clock once it's known.
+func utc_date() -> String:
+	return Time.get_datetime_string_from_unix_time(int(now())).substr(0, 10)
 
 
 func get_item(id: String) -> Dictionary:
