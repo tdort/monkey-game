@@ -157,6 +157,7 @@ func _physics_process(delta: float) -> void:
 			if not first_touch:  # the first frame only grips, so reaching out never shoves you
 				push += (h.pos - target).limit_length(max_step)
 
+	var xf_before := global_transform
 	if touch_count > 0:
 		# Holding on: the hands move the body, gravity is off, like VR.
 		var before := global_position
@@ -172,6 +173,7 @@ func _physics_process(delta: float) -> void:
 			_launch()
 		_walk(delta)
 	_was_touching = touch_count > 0
+	_carry_free_hands(xf_before)
 	_after_move(delta)
 
 
@@ -334,6 +336,18 @@ func _overlaps(point: Vector3) -> bool:
 	_query.transform = Transform3D(Basis.IDENTITY, point)
 	_query.motion = Vector3.ZERO
 	return not get_world_3d().direct_space_state.intersect_shape(_query, 1).is_empty()
+
+
+## After the body moves, free hands move with it (their targets were worked out
+## before the move, so otherwise they trail behind at speed). Swept, so they
+## still stop at walls.
+func _carry_free_hands(before: Transform3D) -> void:
+	for h in _hands:
+		if h.touching or not h.initialised:
+			continue
+		var want := global_transform * (before.affine_inverse() * h.pos)
+		var contact = _sweep(h.pos, want - h.pos)
+		h.pos = want if contact == null else contact
 
 
 func _place_hand(h: Hand, target: Vector3) -> void:

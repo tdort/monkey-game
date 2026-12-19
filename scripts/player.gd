@@ -186,6 +186,7 @@ func _physics_process(delta: float) -> void:
 		push += (hand.pos - target).limit_length(max_step)
 		touch_count += 1
 
+	var xf_before := global_transform
 	if touch_count > 0:
 		# Arms are holding the body: move it so the hands stay where they are.
 		var before := global_position
@@ -209,6 +210,7 @@ func _physics_process(delta: float) -> void:
 		move_and_slide()
 
 	_was_touching = touch_count > 0
+	_carry_free_hands(xf_before)
 	_after_move(delta)
 
 
@@ -222,6 +224,18 @@ func _after_move(delta: float) -> void:
 		_puncher.update([_hands[0].pos, _hands[1].pos], _body_velocity, delta, remote, network)
 	if global_position.y < respawn_height:
 		_respawn()
+
+
+## After the body moves, free hands move with it. Their targets were worked out
+## before the move, so without this they'd trail a frame behind at speed (11+ cm
+## at 10 m/s) and grab things behind you. Swept, so they still stop at walls.
+func _carry_free_hands(before: Transform3D) -> void:
+	for hand in _hands:
+		if hand.touching or not hand.initialised:
+			continue
+		var want := global_transform * (before.affine_inverse() * hand.pos)
+		var contact = _sweep(hand.pos, want - hand.pos)
+		hand.pos = want if contact == null else contact
 
 
 func _place_hand(hand: Hand, target: Vector3) -> void:

@@ -223,6 +223,7 @@ namespace MonkeyGame
                 }
             }
 
+            Matrix4x4 xfBefore = transform.localToWorldMatrix;
             if (touchCount > 0)
             {
                 Vector3 before = transform.position;
@@ -238,7 +239,25 @@ namespace MonkeyGame
                 Walk(dt);
             }
             _wasTouching = touchCount > 0;
+            CarryFreeHands(xfBefore);
             AfterMove(dt);
+        }
+
+        /// <summary>
+        /// After the body moves, free hands move with it. Their targets were worked out
+        /// before the move, so otherwise they trail a frame behind at speed and grab
+        /// things behind you. Swept, so they still stop at walls.
+        /// </summary>
+        void CarryFreeHands(Matrix4x4 before)
+        {
+            Matrix4x4 delta = transform.localToWorldMatrix * before.inverse;
+            foreach (var h in _hands)
+            {
+                if (h.touching || !h.initialised) continue;
+                Vector3 want = delta.MultiplyPoint3x4(h.pos);
+                Vector3 contact;
+                h.pos = Sweep(h.pos, want - h.pos, out contact) ? contact : want;
+            }
         }
 
         void AfterMove(float dt)
