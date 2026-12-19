@@ -74,6 +74,15 @@ namespace MonkeyGame
             set { PlayerPrefs.SetInt("mic", value ? 1 : 0); PlayerPrefs.Save(); Fire(); }
         }
 
+        public const float MicGainMin = 0.5f, MicGainMax = 4f, MicGainStep = 0.5f;
+
+        /// <summary>Your own mic volume, 0.5 - 4.0 (50% - 400%). MIC - / MIC + on the computer.</summary>
+        public static float MicGain
+        {
+            get { return Mathf.Clamp(PlayerPrefs.GetFloat("mic_gain", 1f), MicGainMin, MicGainMax); }
+            set { PlayerPrefs.SetFloat("mic_gain", Mathf.Clamp(Mathf.Round(value / MicGainStep) * MicGainStep, MicGainMin, MicGainMax)); PlayerPrefs.Save(); Fire(); }
+        }
+
         public static string Accessory
         {
             get { return PlayerPrefs.GetString("accessory", ""); }

@@ -30,6 +30,7 @@ var accessory := ""             # worn accessory id, "" = none
 var ragdoll_enabled := true     # B (VR) / F (PC) toggles ragdoll when this is on
 var comfort_enabled := true     # VR: darken the edges of your view when moving fast
 var mic_enabled := true         # open mic voice chat; MIC on the computer mutes
+var mic_gain := 1.0             # your own mic volume, 0.5 - 4.0 (50% - 400%)
 var state := State.OFFLINE
 var my_id := -1
 var room := ""
@@ -127,6 +128,18 @@ func set_comfort_enabled(on: bool) -> void:
 
 func set_mic_enabled(on: bool) -> void:
 	mic_enabled = on
+	_save_profile()
+	settings_changed.emit()
+
+
+const MIC_GAIN_MIN := 0.5
+const MIC_GAIN_MAX := 4.0
+const MIC_GAIN_STEP := 0.5
+
+
+## Turns your own microphone up or down (MIC - / MIC + on the computer).
+func change_mic_gain(steps: int) -> void:
+	mic_gain = clampf(snappedf(mic_gain + steps * MIC_GAIN_STEP, MIC_GAIN_STEP), MIC_GAIN_MIN, MIC_GAIN_MAX)
 	_save_profile()
 	settings_changed.emit()
 
@@ -336,6 +349,7 @@ func _load_profile() -> void:
 	ragdoll_enabled = cfg.get_value("settings", "ragdoll", true)
 	comfort_enabled = cfg.get_value("settings", "comfort", true)
 	mic_enabled = cfg.get_value("settings", "mic", true)
+	mic_gain = clampf(float(cfg.get_value("settings", "mic_gain", 1.0)), MIC_GAIN_MIN, MIC_GAIN_MAX)
 	if player_name.is_empty():
 		player_name = "MONKE%04d" % (randi() % 10000)
 		_save_profile()
@@ -350,4 +364,5 @@ func _save_profile() -> void:
 	cfg.set_value("settings", "ragdoll", ragdoll_enabled)
 	cfg.set_value("settings", "comfort", comfort_enabled)
 	cfg.set_value("settings", "mic", mic_enabled)
+	cfg.set_value("settings", "mic_gain", mic_gain)
 	cfg.save(SETTINGS_PATH)

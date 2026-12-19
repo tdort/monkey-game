@@ -76,11 +76,12 @@ func _process(delta: float) -> void:
 		return
 	# Downmix to mono and resample to 16 kHz.
 	var step := AudioServer.get_mix_rate() / RATE
+	var gain: float = network.mic_gain
 	for f in buf:
 		_resample_pos += 1.0
 		if _resample_pos >= step:
 			_resample_pos -= step
-			_pending.append((f.x + f.y) * 0.5)
+			_pending.append(clampf((f.x + f.y) * 0.5 * gain, -1.0, 1.0))
 	while _pending.size() >= PACKET:
 		var chunk := _pending.slice(0, PACKET)
 		_pending = _pending.slice(PACKET)

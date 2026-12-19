@@ -10,6 +10,7 @@ extends Node3D
 ##   WEAR         cycle through the accessories that are out
 ##   RAGDOLL      allow / block ragdoll (B on VR, F on PC)
 ##   COMFORT      VR comfort vignette on / off
+##   MIC - / +    your own microphone volume, 50% - 400%
 ##   MIC          voice chat microphone on / off
 
 const KEY := 0.1            # key pitch (m)
@@ -134,6 +135,10 @@ func _press(k: Dictionary, hand) -> void:
 			network.set_comfort_enabled(not network.comfort_enabled)
 		"MIC":
 			network.set_mic_enabled(not network.mic_enabled)
+		"MIC -":
+			network.change_mic_gain(-1)
+		"MIC +":
+			network.change_mic_gain(1)
 		_:
 			if _field == Field.ROOM and _room_text.length() < MAX_CODE:
 				_room_text += label
@@ -230,6 +235,7 @@ func _refresh() -> void:
 		if voice and voice.talking:
 			mic += "  - TALKING"
 	lines.append("MIC: " + mic)
+	lines.append("MIC VOLUME: %d%%  (MIC - / MIC +)" % roundi(network.mic_gain * 100.0))
 	_screen.text = "\n".join(lines)
 	_screen.modulate = Color(0.55, 1.0, 0.55)
 
@@ -293,8 +299,8 @@ func _build_keyboard() -> void:
 	var wx0 := -(wide.size() - 1) * ww * 0.5
 	for i in wide.size():
 		_add_key(wide[i], Vector3(wx0 + i * ww, DESK_TOP, z + 0.01), Vector2(ww - 0.01, KEY))
-	var extra := ["WEAR", "RAGDOLL", "COMFORT", "MIC"]
-	var ew := 0.26
+	var extra := ["WEAR", "RAGDOLL", "COMFORT", "MIC", "MIC -", "MIC +"]
+	var ew := 0.185
 	var ex0 := -(extra.size() - 1) * ew * 0.5
 	for i in extra.size():
 		_add_key(extra[i], Vector3(ex0 + i * ew, DESK_TOP, z + 0.12), Vector2(ew - 0.01, KEY))

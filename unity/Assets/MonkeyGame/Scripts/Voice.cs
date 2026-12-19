@@ -71,13 +71,14 @@ namespace MonkeyGame
             }
             // resample to 16 kHz
             float step = (float)_micRate / Rate;
+            float gain = GameSettings.MicGain;
             for (int i = 0; i < count; i++)
             {
                 _resamplePos += 1f;
                 if (_resamplePos >= step)
                 {
                     _resamplePos -= step;
-                    if (_pendingCount < _pending.Length) _pending[_pendingCount++] = data[i];
+                    if (_pendingCount < _pending.Length) _pending[_pendingCount++] = Mathf.Clamp(data[i] * gain, -1f, 1f);
                 }
             }
             while (_pendingCount >= Packet)

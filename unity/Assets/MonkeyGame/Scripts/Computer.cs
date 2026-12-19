@@ -10,6 +10,7 @@
 //   WEAR         cycle through the accessories that are out
 //   RAGDOLL      allow / block ragdoll (B on VR, F on PC)
 //   COMFORT      VR comfort vignette on / off
+//   MIC - / +    your own microphone volume, 50% - 400%
 //   MIC          mute / unmute your microphone
 using System.Collections.Generic;
 using UnityEngine;
@@ -161,6 +162,8 @@ namespace MonkeyGame
                 case "RAGDOLL": GameSettings.Ragdoll = !GameSettings.Ragdoll; break;
                 case "COMFORT": GameSettings.Comfort = !GameSettings.Comfort; break;
                 case "MIC": GameSettings.Mic = !GameSettings.Mic; break;
+                case "MIC -": GameSettings.MicGain = GameSettings.MicGain - GameSettings.MicGainStep; break;
+                case "MIC +": GameSettings.MicGain = GameSettings.MicGain + GameSettings.MicGainStep; break;
                 default:
                     if (_nameField) { if (_nameText.Length < MaxName) _nameText += k.label; }
                     else if (_roomText.Length < MaxCode) _roomText += k.label;
@@ -225,6 +228,8 @@ namespace MonkeyGame
             string mic = GameSettings.Mic ? (Voice.I != null && Voice.I.micRunning ? "ON" : "ON (NO MICROPHONE)") : "OFF (MUTED)";
             if (GameSettings.Mic && Voice.I != null && Voice.I.talking) mic += "  - TALKING";
             lines.Add("MIC: " + mic);
+            lines.Add("MIC VOLUME: " + Mathf.RoundToInt(GameSettings.MicGain * 100f) + "%  (MIC - / MIC +)");
+            lines.RemoveAll(l => l.Length == 0); // like the Godot screen: no blank lines, so it all fits
             Art.SetText(_screen, string.Join("\n", lines.ToArray()));
         }
 
@@ -236,6 +241,7 @@ namespace MonkeyGame
             else lines.Add("NOT AVAILABLE");
             lines.Add("");
             lines.Add("TAP WEAR TO PUT ONE ON");
+            lines.RemoveAll(l => l.Length == 0);
             Art.SetText(_board, string.Join("\n", lines.ToArray()));
         }
 
@@ -279,8 +285,8 @@ namespace MonkeyGame
             string[] wide = { "ROOM", "NAME", "COLOR", "JOIN", "LEAVE" };
             float ww = 0.21f, wx0 = -(wide.Length - 1) * ww * 0.5f;
             for (int i = 0; i < wide.Length; i++) AddKey(wide[i], G(wx0 + i * ww, DeskTop, z + 0.01f), new Vector2(ww - 0.01f, Key));
-            string[] extra = { "WEAR", "RAGDOLL", "COMFORT", "MIC" };
-            float ew = 0.26f, ex0 = -(extra.Length - 1) * ew * 0.5f;
+            string[] extra = { "WEAR", "RAGDOLL", "COMFORT", "MIC", "MIC -", "MIC +" };
+            float ew = 0.185f, ex0 = -(extra.Length - 1) * ew * 0.5f;
             for (int i = 0; i < extra.Length; i++) AddKey(extra[i], G(ex0 + i * ew, DeskTop, z + 0.12f), new Vector2(ew - 0.01f, Key));
         }
 
