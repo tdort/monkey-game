@@ -10,6 +10,7 @@ name: Build Quest APK
 #   version  works out the name and the changelog
 #   godot    Quest APK + PC (Windows, Linux) from the Godot project
 #   unity    Quest APK from unity/ (only when the UNITY_* secrets are set)
+#   unity-pc Windows + Linux from unity/, after the Quest build
 #   publish  makes the GitHub release with everything that was built
 
 on:
@@ -181,6 +182,12 @@ jobs:
             unity/Assets/MonkeyGame/Scripts/Util.cs
           grep -n "public const string Url" unity/Assets/MonkeyGame/Scripts/Util.cs
 
+      - name: Accessory list address
+        if: env.HAS_UNITY == 'true' && vars.ACCESSORIES_URL != ''
+        run: |
+          sed -i "s|public const string AccessoriesUrl = \".*\";|public const string AccessoriesUrl = \"${{ vars.ACCESSORIES_URL }}\";|" \
+            unity/Assets/MonkeyGame/Scripts/Util.cs
+
       - name: Cache Unity Library
         if: env.HAS_UNITY == 'true'
         uses: actions/cache@v4
@@ -212,11 +219,106 @@ jobs:
           path: build/unity/MonkeyGame-Unity.apk
           if-no-files-found: error
 
+  # Unity PC versions (keyboard and mouse). Runs after the Quest build, one at a
+  # time, so only one Unity licence activation is in use at once.
+  unity-pc:
+    needs: [version, unity]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      max-parallel: 1
+      fail-fast: true
+      matrix:
+        include:
+          - target: StandaloneWindows64
+            method: BuildWindows
+            out: win/MonkeyGame.exe
+            zip: MonkeyGame-Unity-PC-Windows.zip
+            dir: win
+          - target: StandaloneLinux64
+            method: BuildLinux
+            out: linux/MonkeyGame.x86_64
+            zip: MonkeyGame-Unity-PC-Linux.zip
+            dir: linux
+    env:
+      HAS_UNITY: ${{ secrets.UNITY_LICENSE != '' && secrets.UNITY_EMAIL != '' && secrets.UNITY_PASSWORD != '' }}
+    steps:
+      - name: Unity secrets missing
+        if: env.HAS_UNITY != 'true'
+        run: echo "::notice::Unity PC build skipped (no Unity secrets)."
+
+      - uses: actions/checkout@v5
+        if: env.HAS_UNITY == 'true'
+
+      - name: Free disk space
+        if: env.HAS_UNITY == 'true'
+        uses: jlumbroso/free-disk-space@v1.3.1
+        with:
+          tool-cache: false
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: false
+          docker-images: false
+          swap-storage: false
+
+      - name: Server address
+        if: env.HAS_UNITY == 'true' && vars.SERVER_URL != ''
+        run: |
+          sed -i "s|public const string Url = \".*\";|public const string Url = \"${{ vars.SERVER_URL }}\";|" \
+            unity/Assets/MonkeyGame/Scripts/Util.cs
+
+      - name: Accessory list address
+        if: env.HAS_UNITY == 'true' && vars.ACCESSORIES_URL != ''
+        run: |
+          sed -i "s|public const string AccessoriesUrl = \".*\";|public const string AccessoriesUrl = \"${{ vars.ACCESSORIES_URL }}\";|" \
+            unity/Assets/MonkeyGame/Scripts/Util.cs
+
+      - name: Cache Unity Library
+        if: env.HAS_UNITY == 'true'
+        uses: actions/cache@v4
+        with:
+          path: unity/Library
+          key: unity-library-${{ matrix.target }}-${{ env.UNITY_EDITOR_VERSION }}-${{ hashFiles('unity/Packages/manifest.json') }}
+          restore-keys: unity-library-${{ matrix.target }}-${{ env.UNITY_EDITOR_VERSION }}-
+
+      - name: Build Unity PC (${{ matrix.target }})
+        if: env.HAS_UNITY == 'true'
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          projectPath: unity
+          unityVersion: ${{ env.UNITY_EDITOR_VERSION }}
+          targetPlatform: ${{ matrix.target }}
+          containerRegistryImageVersion: "4"
+          buildMethod: MonkeyGame.EditorTools.BuildScript.${{ matrix.method }}
+          versioning: None
+          customParameters: -versionName ${{ needs.version.outputs.vname }} -outputPath /github/workspace/build/unity/${{ matrix.out }}
+
+      - name: Zip
+        if: env.HAS_UNITY == 'true'
+        run: |
+          cd build/unity/${{ matrix.dir }}
+          sudo rm -rf *_BackUpThisFolder_ButDontShipItWithYourGame *_BurstDebugInformation_DoNotShip
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          zip -qr "$GITHUB_WORKSPACE/out/${{ matrix.zip }}" .
+          ls -la "$GITHUB_WORKSPACE/out"
+
+      - uses: actions/upload-artifact@v4
+        if: env.HAS_UNITY == 'true'
+        with:
+          name: unity-${{ matrix.dir }}
+          path: out/${{ matrix.zip }}
+          if-no-files-found: error
+
   publish:
-    needs: [version, godot, unity]
+    needs: [version, godot, unity, unity-pc]
     # Unity "success" also covers "skipped because the secrets aren't set".
     # If Unity is set up but fails, nothing is published, so the build number isn't used up.
-    if: always() && needs.godot.result == 'success' && needs.unity.result == 'success' && github.event_name != 'pull_request'
+    if: always() && needs.godot.result == 'success' && needs.unity.result == 'success' && needs.unity-pc.result == 'success' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -236,6 +338,7 @@ jobs:
             echo "- **PC (Linux):** download \`MonkeyGame-PC-Linux.zip\`, unzip, run \`MonkeyGame.x86_64\`."
             if [ -f dist/MonkeyGame-Unity.apk ]; then
               echo "- **Quest, Unity alpha:** \`MonkeyGame-Unity.apk\` installs next to the Godot version as *Monkey Game (Unity Alpha)*."
+              echo "- **PC, Unity alpha:** \`MonkeyGame-Unity-PC-Windows.zip\` (run \`MonkeyGame.exe\`) or \`MonkeyGame-Unity-PC-Linux.zip\` (run \`MonkeyGame.x86_64\`)."
             else
               echo "- *Unity alpha: not built this time (${{ needs.unity.result }}).*"
             fi
@@ -258,6 +361,8 @@ jobs:
           fail_on_unmatched_files: false
           files: |
             dist/MonkeyGame.apk
+            dist/MonkeyGame-Unity-PC-Windows.zip
+            dist/MonkeyGame-Unity-PC-Linux.zip
             dist/MonkeyGame-PC-Windows.zip
             dist/MonkeyGame-PC-Linux.zip
             dist/MonkeyGame-Unity.apk

@@ -150,9 +150,13 @@ A Unity port lives in `unity/`. It runs next to the Godot version until 0.5.0, w
 game moves to Unity only. It's built with Unity 6 (Unity Personal can turn off the
 "Made with Unity" splash since Unity 6, and it's off).
 
-The Unity alpha has the core game: VR arm movement, the same map (exported from Godot by
-`tools/export_map.gd`), the computer, online rooms and voice chat. Punching, ragdoll,
-accessories and the PC version come later. Unity and Godot players share the same rooms.
+The Unity version has everything the Godot version has: VR arm movement, the same map
+(exported from Godot by `tools/export_map.gd`), the computer with every key (WEAR, RAGDOLL,
+COMFORT, MIC), the accessory drop board, online rooms, voice chat, punching, ragdoll (B),
+the comfort vignette, and a PC version for Windows and Linux with the same controls as the
+Godot PC client. Text uses Open Sans SemiBold, Godot's default font (SIL Open Font License,
+`unity/Assets/Resources/MonkeyGame/OpenSans-LICENSE.txt`). Unity and Godot players share
+the same rooms.
 
 It installs as **Monkey Game (Unity Alpha)**, next to the Godot version.
 
@@ -174,7 +178,8 @@ on Mac, or `~/.local/share/unity3d/Unity/Unity_lic.ulf` on Linux. Open it in a t
 and paste everything into the secret.
 
 Without these secrets the Unity build is skipped and only the Godot builds are made.
-With them, every build also has `MonkeyGame-Unity.apk`. The first Unity build takes
+With them, every build also has `MonkeyGame-Unity.apk`, `MonkeyGame-Unity-PC-Windows.zip`
+and `MonkeyGame-Unity-PC-Linux.zip`. The first Unity build takes
 about 30–40 minutes; later ones are faster because the Unity Library folder is cached.
 
 If you change the map in `scripts/level.gd`, run

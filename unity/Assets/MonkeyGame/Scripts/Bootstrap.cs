@@ -8,8 +8,13 @@ namespace MonkeyGame
     {
         void Awake()
         {
+#if UNITY_ANDROID
             Application.targetFrameRate = 90;
             QualitySettings.vSyncCount = 0;
+#else
+            QualitySettings.vSyncCount = 1;      // PC: smooth, no tearing
+            Time.fixedDeltaTime = 1f / 60f;      // PC movement steps at 60 Hz like the Godot PC client
+#endif
 
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
             RenderSettings.ambientLight = new Color(0.75f, 0.8f, 0.9f) * 0.6f;
@@ -28,13 +33,19 @@ namespace MonkeyGame
 
             new GameObject("Level").AddComponent<Level>().Build();
             new GameObject("Network").AddComponent<Net>();
+            new GameObject("Accessories").AddComponent<Accessories>();
             new GameObject("RemotePlayers").AddComponent<RemotePlayers>().Build();
 
             // Spawn: Godot (0, 0, 2) facing -Z, mirrored = (0, 0, -2) facing +Z
             var playerGo = new GameObject("Player");
             playerGo.transform.position = new Vector3(0f, 0f, -2f);
             playerGo.AddComponent<CharacterController>();
-            playerGo.AddComponent<GorillaPlayer>().Build();
+#if UNITY_ANDROID
+            playerGo.AddComponent<GorillaPlayer>().Build();   // Quest: VR arm movement
+#else
+            playerGo.AddComponent<PcPlayer>().Build();        // Windows / Linux: keyboard and mouse
+#endif
+            Net.I.HitReceived += (from, v) => { if (PlayerBase.I != null) PlayerBase.I.ApplyHit(v); };
 
             var computer = new GameObject("Computer");
             computer.transform.position = new Vector3(0f, 0f, 0.6f);

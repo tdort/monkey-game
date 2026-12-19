@@ -122,7 +122,7 @@ namespace MonkeyGame
             go.transform.SetParent(transform, false);
             go.transform.position = V3(s["p"]);
             go.transform.rotation = Q(s["q"]);
-            Art.Text(go.transform, Json.Text(s, "text"), (float)Json.Num(s, "size", 1), new Color(1f, 0.92f, 0.6f));
+            Art.Text(go.transform, Json.Text(s, "text"), (float)Json.Num(s, "size", 1), new Color(1f, 0.92f, 0.6f), TextAnchor.MiddleCenter, true);
         }
 
         // --- Textures: same colours and noise style as the Godot version ---------

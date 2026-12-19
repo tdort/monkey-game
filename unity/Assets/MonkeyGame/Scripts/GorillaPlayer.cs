@@ -11,10 +11,8 @@ using UnityEngine.XR;
 namespace MonkeyGame
 {
     [RequireComponent(typeof(CharacterController))]
-    public class GorillaPlayer : MonoBehaviour
+    public class GorillaPlayer : PlayerBase
     {
-        public static GorillaPlayer I;
-
         // --- Tuning (same as the Godot version) ---
         public float handRadius = 0.07f;
         public Vector3 handOffset = new Vector3(0f, -0.01f, -0.03f);
@@ -57,13 +55,23 @@ namespace MonkeyGame
         bool _lastY;
         Vector3 _spawnPos;
         Quaternion _spawnRot;
-        AudioClip _tap;
+        AudioClip _tap, _punchSound;
+        readonly RagdollSim _rag = new RagdollSim();
+        readonly Puncher _puncher = new Puncher();
+        float _noGrip;
+        Vector3 _lastBodyPos, _bodyVelocity;
+        bool _lastB;
+        Material _vignette;
+        GameObject _vignetteQuad;
+        float _vignetteAmount;
 
-        public Camera Camera { get { return _camera; } }
-        public Vector3 HeadPosition { get { return _camera.transform.position; } }
-        public Quaternion HeadRotation { get { return _camera.transform.rotation; } }
-        public Vector3 HandPosition(int i) { return _hands[i].pos; }
-        public Quaternion HandRotation(int i) { return _hands[i].controller.rotation; }
+        public override Camera Camera { get { return _camera; } }
+        public override bool IsVR { get { return true; } }
+        public override Vector3 HeadPosition { get { return _camera.transform.position; } }
+        public override Quaternion HeadRotation { get { return _rag.active ? _rag.tilt : _camera.transform.rotation; } }
+        public override Vector3 HandPosition(int i) { return _hands[i].pos; }
+        public override Quaternion HandRotation(int i) { return _hands[i].controller.rotation; }
+        public override bool IsRagdolled { get { return _rag.active; } }
         public bool HandTracked(int i) { return _hands[i].tracked; }
 
         public void Build()
@@ -100,6 +108,11 @@ namespace MonkeyGame
             camGo.AddComponent<AudioListener>();
 
             _tap = MakeTapSound(140f);
+            _punchSound = MakeTapSound(70f);
+            _puncher.Punched = OnPunched;
+            _lastBodyPos = transform.position;
+            BuildVignette();
+            GameSettings.Changed += () => { if (_rag.active && !GameSettings.Ragdoll) ToggleRagdoll(); };
             for (int i = 0; i < 2; i++)
             {
                 var h = new Hand();
@@ -160,7 +173,7 @@ namespace MonkeyGame
             return InputDevices.GetDeviceAtXRNode(_hands[i].node).TryGetFeatureValue(usage, out v) && v;
         }
 
-        public void Haptic(int i, float amplitude, float seconds)
+        public override void Haptic(int i, float amplitude, float seconds)
         {
             var dev = InputDevices.GetDeviceAtXRNode(_hands[i].node);
             if (dev.isValid) dev.SendHapticImpulse(0, amplitude, seconds);
@@ -176,9 +189,27 @@ namespace MonkeyGame
             bool y = Button(0, CommonUsages.secondaryButton);
             if (y && !_lastY) Calibrate(); // Y: stand straight and press to reset your height
             _lastY = y;
+            bool b = Button(1, CommonUsages.secondaryButton);
+            if (b && !_lastB) ToggleRagdoll(); // B: go limp / get back up
+            _lastB = b;
             UpdateBodyShape();
             SnapTurn();
             HeightStick();
+            _noGrip = Mathf.Max(_noGrip - dt, 0f);
+
+            if (_rag.active)
+            {
+                _rag.StepBody(_body, dt, gravity);
+                for (int i = 0; i < 2; i++)
+                {
+                    _hands[i].pos = _rag.StepHand(i, _camera.transform.position, dt, gravity);
+                    _hands[i].touching = false;
+                    _hands[i].initialised = false;
+                    _hands[i].visual.position = _hands[i].pos;
+                }
+                AfterMove(dt);
+                return;
+            }
 
             Vector3 push = Vector3.zero;
             int touchCount = 0;
@@ -219,9 +250,9 @@ namespace MonkeyGame
                     hit = Sweep(hand.pos, motion, out contact);
                     if (!hit && Overlaps(target)) { hit = true; contact = hand.pos; }
                 }
-                if (!hit)
+                if (!hit || _noGrip > 0f)
                 {
-                    hand.pos = target;
+                    if (!hit) hand.pos = target;
                     hand.touching = false;
                     continue;
                 }
@@ -259,12 +290,96 @@ namespace MonkeyGame
 
             foreach (var hand in _hands)
             {
-                if (!hand.touching) hand.local = transform.InverseTransformPoint(hand.pos);
                 hand.visual.position = hand.pos;
                 hand.visual.rotation = hand.controller.rotation;
             }
+            AfterMove(dt);
+        }
 
+        void AfterMove(float dt)
+        {
+            _bodyVelocity = (transform.position - _lastBodyPos) / dt;
+            _lastBodyPos = transform.position;
+            foreach (var hand in _hands)
+                if (!hand.touching) hand.local = transform.InverseTransformPoint(hand.pos);
+            if (!_rag.active) _puncher.Update(_hands[0].pos, _hands[1].pos, _bodyVelocity, dt);
+            UpdateVignette(dt);
             if (transform.position.y < respawnHeight) Respawn();
+        }
+
+        void OnControllerColliderHit(ControllerColliderHit hit) { _rag.OnHit(hit.normal); }
+
+        // --- Ragdoll (B) --------------------------------------------------------------
+
+        public override void ToggleRagdoll()
+        {
+            if (_rag.active)
+            {
+                _rag.Stop();
+                _velocity = Vector3.zero;
+                foreach (var h in _hands) { h.initialised = false; h.touching = false; }
+                _puncher.Reset();
+            }
+            else if (GameSettings.Ragdoll)
+            {
+                _rag.Start(transform, _bodyVelocity, _hands[0].pos, _hands[1].pos);
+                foreach (var h in _hands) h.touching = false;
+            }
+        }
+
+        // --- Punching -------------------------------------------------------------------
+
+        void OnPunched(int target, int hand, float strength)
+        {
+            Haptic(hand, Mathf.Clamp(strength / 6f, 0.4f, 1f), 0.12f);
+            _hands[hand].audio.PlayOneShot(_punchSound, 1f);
+        }
+
+        public override void ApplyHit(Vector3 v)
+        {
+            for (int i = 0; i < 2; i++) { _hands[i].touching = false; Haptic(i, 0.8f, 0.15f); }
+            _noGrip = 0.25f;
+            _history.Clear();
+            _wasTouching = false;
+            Vector3 kick = Vector3.ClampMagnitude(_bodyVelocity, 3f) + v * (_rag.active ? 1.3f : 1f);
+            if (_rag.active) _rag.velocity = kick;
+            else _velocity = kick;
+            _hands[0].audio.PlayOneShot(_punchSound, 1f);
+        }
+
+        // --- Comfort vignette ---------------------------------------------------------------
+        // Darkens the edges of your view while you move fast (swinging, flying, punched,
+        // ragdoll). Less motion in side vision = much less motion sickness.
+
+        void BuildVignette()
+        {
+            var shader = Shader.Find("MonkeyGame/Vignette");
+            if (shader == null) return;
+            _vignette = new Material(shader);
+            _vignetteQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            Destroy(_vignetteQuad.GetComponent<Collider>());
+            _vignetteQuad.name = "ComfortVignette";
+            _vignetteQuad.transform.SetParent(_camera.transform, false);
+            _vignetteQuad.transform.localPosition = new Vector3(0f, 0f, 0.08f);
+            _vignetteQuad.transform.localScale = Vector3.one;
+            var r = _vignetteQuad.GetComponent<MeshRenderer>();
+            r.sharedMaterial = _vignette;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            _vignetteQuad.SetActive(false);
+        }
+
+        void UpdateVignette(float dt)
+        {
+            if (_vignette == null) return;
+            float want = 0f;
+            if (GameSettings.Comfort)
+            {
+                want = Mathf.Clamp01((_bodyVelocity.magnitude - 1.5f) / 5f) * 0.85f;
+                if (_rag.active) want = Mathf.Max(want, 0.55f);
+            }
+            _vignetteAmount = Mathf.Lerp(_vignetteAmount, want, Mathf.Clamp01(6f * dt));
+            _vignette.SetFloat("_Amount", _vignetteAmount);
+            _vignetteQuad.SetActive(_vignetteAmount > 0.01f);
         }
 
         void Launch()
@@ -376,6 +491,7 @@ namespace MonkeyGame
 
         void Respawn()
         {
+            _rag.Stop();
             _body.enabled = false;
             transform.SetPositionAndRotation(_spawnPos, _spawnRot);
             _body.enabled = true;
@@ -386,13 +502,13 @@ namespace MonkeyGame
 
         // --- Visuals and sounds ------------------------------------------------------
 
-        Transform MakeHandVisual(bool left)
+        public static Transform MakeHandVisual(bool left, float handRadius = 0.07f)
         {
             var root = new GameObject(left ? "LeftHand" : "RightHand").transform;
             var mat = Art.Solid(new Color(0.25f, 0.2f, 0.18f));
             Art.Sphere(root, handRadius, mat, Vector3.zero, new Vector3(1f, 0.85f, 1.15f));
             var thumb = GameObject.CreatePrimitive(PrimitiveType.Capsule);
-            Destroy(thumb.GetComponent<Collider>());
+            Object.Destroy(thumb.GetComponent<Collider>());
             thumb.transform.SetParent(root, false);
             thumb.transform.localScale = new Vector3(0.036f, 0.035f, 0.036f);
             thumb.transform.localPosition = new Vector3(left ? 0.05f : -0.05f, 0.02f, 0.02f);
@@ -401,7 +517,7 @@ namespace MonkeyGame
             return root;
         }
 
-        static AudioClip MakeTapSound(float freq)
+        public static AudioClip MakeTapSound(float freq)
         {
             int rate = 22050;
             int n = (int)(rate * 0.09f);

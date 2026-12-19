@@ -5,6 +5,8 @@
 // settings assets: player settings (no Unity splash screen), the OpenXR loader
 // with Meta Quest support, the scene, signing and the APK build.
 //
+// The PC versions (keyboard and mouse) are built with BuildWindows and BuildLinux.
+//
 // Optional command line arguments:
 //   -versionName 0.2.0-build.1   -versionCode 42   -outputPath ../build/unity/MonkeyGame-Unity.apk
 using System;
@@ -65,6 +67,95 @@ namespace MonkeyGame.EditorTools
             {
                 Debug.LogException(e);
                 EditorApplication.Exit(1);
+            }
+        }
+
+        [MenuItem("Monkey Game/Build PC (Windows)")]
+        public static void BuildWindows()
+        {
+            BuildStandalone(BuildTarget.StandaloneWindows64, "../build/unity/win/MonkeyGame.exe");
+        }
+
+        [MenuItem("Monkey Game/Build PC (Linux)")]
+        public static void BuildLinux()
+        {
+            BuildStandalone(BuildTarget.StandaloneLinux64, "../build/unity/linux/MonkeyGame.x86_64");
+        }
+
+        static void BuildStandalone(BuildTarget target, string defaultOutput)
+        {
+            try
+            {
+                string versionName = Arg("-versionName", "0.2.0-dev");
+                string output = Path.GetFullPath(Arg("-outputPath", defaultOutput));
+                Directory.CreateDirectory(Path.GetDirectoryName(output));
+                if (EditorUserBuildSettings.activeBuildTarget != target)
+                    EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Standalone, target);
+
+                ConfigureCommon(versionName);
+                PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Standalone, "com.tdort.monkeygame.unity");
+                PlayerSettings.SetScriptingBackend(NamedBuildTarget.Standalone, ScriptingImplementation.Mono2x);
+                PlayerSettings.fullScreenMode = FullScreenMode.FullScreenWindow;
+                PlayerSettings.resizableWindow = true;
+                PlayerSettings.runInBackground = true;
+                PlayerSettings.usePlayerLog = true;
+                PlayerSettings.visibleInBackground = true;
+                DisableXR(BuildTargetGroup.Standalone);
+                AssetDatabase.SaveAssets();
+                CreateScene();
+
+                var options = new BuildPlayerOptions
+                {
+                    scenes = new[] { ScenePath },
+                    locationPathName = output,
+                    target = target,
+                    targetGroup = BuildTargetGroup.Standalone,
+                    options = BuildOptions.None,
+                };
+                BuildReport report = BuildPipeline.BuildPlayer(options);
+                Debug.Log("Monkey Game build: " + report.summary.result + ", " + report.summary.totalSize + " bytes -> " + output);
+                if (report.summary.result != BuildResult.Succeeded) EditorApplication.Exit(1);
+            }
+            catch (Exception e)
+            {
+                Debug.LogException(e);
+                EditorApplication.Exit(1);
+            }
+        }
+
+        /// <summary>The PC version is flat-screen: make sure no VR runtime starts with it.</summary>
+        static void DisableXR(BuildTargetGroup group)
+        {
+            XRGeneralSettingsPerBuildTarget perTarget;
+            EditorBuildSettings.TryGetConfigObject(XRGeneralSettings.k_SettingsKey, out perTarget);
+            if (perTarget == null || !perTarget.HasManagerSettingsForBuildTarget(group)) return;
+            XRGeneralSettings general = perTarget.SettingsForBuildTarget(group);
+            general.InitManagerOnStart = false;
+            XRPackageMetadataStore.RemoveLoader(general.Manager, typeof(OpenXRLoader).FullName, group);
+            EditorUtility.SetDirty(general);
+        }
+
+        /// <summary>Settings shared by every platform: name, version, no Unity splash, colours.</summary>
+        static void ConfigureCommon(string versionName)
+        {
+            PlayerSettings.companyName = "tdort";
+            PlayerSettings.productName = "Monkey Game (Unity Alpha)";
+            PlayerSettings.bundleVersion = versionName;
+            // No "Made with Unity" splash (allowed on Unity Personal since Unity 6).
+            PlayerSettings.SplashScreen.show = false;
+            PlayerSettings.SplashScreen.showUnityLogo = false;
+            PlayerSettings.colorSpace = ColorSpace.Linear;
+            // The Input System must be on ("Both" keeps the old input APIs working too).
+            var assets = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/ProjectSettings.asset");
+            if (assets != null && assets.Length > 0)
+            {
+                var so = new SerializedObject(assets[0]);
+                var handler = so.FindProperty("activeInputHandler");
+                if (handler != null)
+                {
+                    handler.intValue = 2;
+                    so.ApplyModifiedProperties();
+                }
             }
         }
 

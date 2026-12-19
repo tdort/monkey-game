@@ -11,6 +11,7 @@ namespace MonkeyGame
     public static class ServerConfig
     {
         public const string Url = "";
+        public const string AccessoriesUrl = "https://api.monkeygame.cc.cd/v1/accessoriesdropdata.json";
         public const int ProtocolVersion = 1;
     }
 
@@ -71,6 +72,26 @@ namespace MonkeyGame
         {
             get { return PlayerPrefs.GetInt("mic", 1) == 1; }
             set { PlayerPrefs.SetInt("mic", value ? 1 : 0); PlayerPrefs.Save(); Fire(); }
+        }
+
+        public static string Accessory
+        {
+            get { return PlayerPrefs.GetString("accessory", ""); }
+            set { PlayerPrefs.SetString("accessory", value); PlayerPrefs.Save(); Fire(); }
+        }
+
+        /// <summary>B (VR) / F (PC) toggles ragdoll when this is on.</summary>
+        public static bool Ragdoll
+        {
+            get { return PlayerPrefs.GetInt("ragdoll", 1) == 1; }
+            set { PlayerPrefs.SetInt("ragdoll", value ? 1 : 0); PlayerPrefs.Save(); Fire(); }
+        }
+
+        /// <summary>VR: darken the edges of your view when moving fast.</summary>
+        public static bool Comfort
+        {
+            get { return PlayerPrefs.GetInt("comfort", 1) == 1; }
+            set { PlayerPrefs.SetInt("comfort", value ? 1 : 0); PlayerPrefs.Save(); Fire(); }
         }
 
         public static float HeadHeight
@@ -315,28 +336,68 @@ namespace MonkeyGame
         {
             get
             {
+                // Same font as the Godot version (Open Sans SemiBold, Godot's default).
+                if (_font == null) _font = Resources.Load<Font>("MonkeyGame/OpenSans-SemiBold");
                 if (_font == null) _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
                 return _font;
             }
         }
 
-        /// <summary>World-space text. height = size of one line in metres.</summary>
-        public static TextMesh Text(Transform parent, string text, float height, Color color, TextAnchor anchor = TextAnchor.MiddleCenter)
+        /// <summary>
+        /// World-space text, sized like Godot's Label3D: em = font_size * pixel_size from the
+        /// Godot version (the height of the font in metres). outline adds a dark edge like
+        /// Godot's Label3D outline, for signs and name tags.
+        /// </summary>
+        public static TextMesh Text(Transform parent, string text, float em, Color color,
+            TextAnchor anchor = TextAnchor.MiddleCenter, bool outline = false)
         {
             var go = new GameObject("Text");
             go.transform.SetParent(parent, false);
+            var tm = MakeTextMesh(go, text, em, color, anchor);
+            if (outline)
+            {
+                float d = em * 0.045f;
+                Vector2[] offsets = { new Vector2(d, 0), new Vector2(-d, 0), new Vector2(0, d), new Vector2(0, -d) };
+                foreach (var o in offsets)
+                {
+                    var back = new GameObject("Outline");
+                    back.transform.SetParent(go.transform, false);
+                    back.transform.localPosition = new Vector3(o.x, o.y, em * 0.02f);
+                    MakeTextMesh(back, text, em, new Color(0f, 0f, 0f, 0.9f), anchor);
+                }
+            }
+            return tm;
+        }
+
+        /// <summary>Changes the text of a TextMesh made by Text(), outline included.</summary>
+        public static void SetText(TextMesh tm, string text)
+        {
+            if (tm.text == text) return;
+            tm.text = text;
+            foreach (Transform child in tm.transform)
+            {
+                var back = child.GetComponent<TextMesh>();
+                if (back != null) back.text = text;
+            }
+        }
+
+        static TextMesh MakeTextMesh(GameObject go, string text, float em, Color color, TextAnchor anchor)
+        {
             var tm = go.AddComponent<TextMesh>();
             tm.font = Font;
-            tm.fontSize = 64;
-            tm.characterSize = height * 10f / 64f * 1.6f;
+            tm.fontSize = 64; // rendered crisp, then scaled to em
+            // A TextMesh is fontSize * characterSize / 10 units tall per em.
+            tm.characterSize = em * 10f / tm.fontSize;
             tm.anchor = anchor;
-            tm.alignment = anchor == TextAnchor.UpperLeft || anchor == TextAnchor.MiddleLeft ? TextAlignment.Left : TextAlignment.Center;
+            tm.alignment = anchor == TextAnchor.UpperLeft || anchor == TextAnchor.MiddleLeft || anchor == TextAnchor.LowerLeft
+                ? TextAlignment.Left : TextAlignment.Center;
             tm.color = color;
             tm.text = text;
             if (_textMat == null)
             {
                 _textMat = new Material(Shader.Find("MonkeyGame/Text"));
                 _textMat.mainTexture = Font.material.mainTexture;
+                Font.textureRebuilt += f => { if (f == Font && _textMat != null) _textMat.mainTexture = f.material.mainTexture; };
             }
             go.GetComponent<MeshRenderer>().sharedMaterial = _textMat;
             return tm;

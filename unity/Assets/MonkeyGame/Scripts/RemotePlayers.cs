@@ -22,6 +22,8 @@ namespace MonkeyGame
             public bool hasTarget;
             public VoiceStream voice;
             public float talkTime;
+            public string accessory = "";
+            public GameObject accessoryNode;
         }
 
         readonly Dictionary<int, Avatar> _avatars = new Dictionary<int, Avatar>();
@@ -36,6 +38,40 @@ namespace MonkeyGame
             net.StatesReceived += OnStates;
             net.RoomChanged += Clear;
             net.VoiceReceived += OnVoice;
+            if (Accessories.I != null) Accessories.I.Changed += RefreshAccessories;
+        }
+
+        /// <summary>Ids of players we can see (for punching).</summary>
+        public List<int> Targets()
+        {
+            var o = new List<int>();
+            foreach (var kv in _avatars) if (kv.Value.hasTarget) o.Add(kv.Key);
+            return o;
+        }
+
+        public Vector3 HeadPosition(int id)
+        {
+            Avatar a;
+            return _avatars.TryGetValue(id, out a) ? a.head.position : Vector3.one * 99999f;
+        }
+
+        void SetAccessory(Avatar a, string id)
+        {
+            if (id == a.accessory && (a.accessoryNode != null || id.Length == 0)) return;
+            a.accessory = id;
+            if (a.accessoryNode != null) Destroy(a.accessoryNode);
+            a.accessoryNode = null;
+            if (id.Length > 0 && Accessories.I != null) a.accessoryNode = Accessories.I.Make(id, a.head);
+        }
+
+        void RefreshAccessories()
+        {
+            foreach (var a in _avatars.Values)
+            {
+                string id = a.accessory;
+                a.accessory = "?";
+                SetAccessory(a, id);
+            }
         }
 
         void OnJoined(Dictionary<string, object> info)
@@ -70,7 +106,9 @@ namespace MonkeyGame
                 a.hands[i].SetParent(a.root.transform, false);
                 Art.Sphere(a.hands[i], 0.07f, a.fur, Vector3.zero, new Vector3(1f, 0.85f, 1.15f));
             }
-            a.label = Art.Text(a.root.transform, Json.Text(info, "name", "MONKE"), 0.06f, Color.white);
+            // Name tag: Godot's Label3D at font size 48 x 0.003 m per pixel, with an outline
+            a.label = Art.Text(a.root.transform, Json.Text(info, "name", "MONKE"), 0.144f, Color.white, TextAnchor.MiddleCenter, true);
+            SetAccessory(a, Json.Text(info, "acc"));
 
             a.voice = a.head.gameObject.AddComponent<VoiceStream>();
             a.root.SetActive(false);
@@ -89,7 +127,8 @@ namespace MonkeyGame
         {
             Avatar a;
             if (!_avatars.TryGetValue((int)Json.Num(info, "id", -1), out a)) return;
-            if (info.ContainsKey("name")) a.label.text = Json.Text(info, "name");
+            if (info.ContainsKey("name")) Art.SetText(a.label, Json.Text(info, "name"));
+            if (info.ContainsKey("acc")) SetAccessory(a, Json.Text(info, "acc"));
             a.fur.SetColor("_Color", ColorOf(info, a.fur.GetColor("_Color")));
         }
 
@@ -145,7 +184,7 @@ namespace MonkeyGame
         void Update()
         {
             float w = 1f - Mathf.Exp(-Smoothing * Time.deltaTime);
-            var cam = GorillaPlayer.I != null ? GorillaPlayer.I.Camera : null;
+            var cam = PlayerBase.I != null ? PlayerBase.I.Camera : null;
             foreach (var a in _avatars.Values)
             {
                 if (!a.hasTarget) continue;

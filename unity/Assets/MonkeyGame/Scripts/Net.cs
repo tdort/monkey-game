@@ -38,6 +38,7 @@ namespace MonkeyGame
         public event Action<List<object>> StatesReceived;
         public event Action RoomChanged;
         public event Action<int, byte[]> VoiceReceived;
+        public event Action<int, Vector3> HitReceived; // from id, knockback in Unity coordinates
 
         class Incoming { public string text; public byte[] data; public bool closed; public bool opened; }
 
@@ -84,7 +85,17 @@ namespace MonkeyGame
             Color c = GameSettings.FurColor;
             SendJson(new Dictionary<string, object> {
                 { "t", "profile" }, { "name", GameSettings.Name },
-                { "color", new List<object> { c.r, c.g, c.b } }, { "acc", "" } });
+                { "color", new List<object> { c.r, c.g, c.b } }, { "acc", GameSettings.Accessory } });
+        }
+
+        /// <summary>We punched someone: v is their knockback in Unity coordinates.</summary>
+        public void SendHit(int target, Vector3 v)
+        {
+            if (state != State.InRoom) return;
+            Vector3 g = Coords.ToGodot(v);
+            SendJson(new Dictionary<string, object> {
+                { "t", "hit" }, { "target", target },
+                { "v", new List<object> { Math.Round(g.x, 2), Math.Round(g.y, 2), Math.Round(g.z, 2) } } });
         }
 
         public void SendVoice(byte[] packet)
@@ -333,6 +344,17 @@ namespace MonkeyGame
                             StatesReceived((List<object>)p);
                         break;
                     }
+                case "hit":
+                    {
+                        object vo;
+                        var v = msg.TryGetValue("v", out vo) ? vo as List<object> : null;
+                        if (v != null && v.Count == 3 && HitReceived != null)
+                        {
+                            var g = new Vector3((float)Json.Num(v[0]), (float)Json.Num(v[1]), (float)Json.Num(v[2]));
+                            HitReceived((int)Json.Num(msg, "from", -1), Vector3.ClampMagnitude(Coords.FromGodot(g), 8f));
+                        }
+                        break;
+                    }
                 case "error":
                     _wantedRoom = "";
                     Close();
@@ -346,13 +368,13 @@ namespace MonkeyGame
             Color c = GameSettings.FurColor;
             SendJson(new Dictionary<string, object> {
                 { "t", "join" }, { "v", ServerConfig.ProtocolVersion }, { "room", _wantedRoom },
-                { "name", GameSettings.Name }, { "color", new List<object> { c.r, c.g, c.b } }, { "acc", "" } });
+                { "name", GameSettings.Name }, { "color", new List<object> { c.r, c.g, c.b } }, { "acc", GameSettings.Accessory } });
             SetStatus("JOINING " + _wantedRoom + "...");
         }
 
         void SendPose()
         {
-            var player = GorillaPlayer.I;
+            var player = PlayerBase.I;
             if (player == null) return;
             var s = new List<object>(21);
             AppendPose(s, player.HeadPosition, player.HeadRotation);
