@@ -281,6 +281,36 @@ namespace MonkeyGame
             return m;
         }
 
+        /// <summary>
+        /// Gives a box or sphere a real collider (or removes it). Don't rely on the collider
+        /// CreatePrimitive adds: in a stripped IL2CPP build the collider classes can be
+        /// removed when no code names them, and then everything is walk-through.
+        /// </summary>
+        public static void SetSolid(GameObject go, bool solid)
+        {
+            Collider existing = go.GetComponent<Collider>();
+            if (!solid)
+            {
+                if (existing != null) UnityEngine.Object.Destroy(existing);
+                return;
+            }
+            var mf = go.GetComponent<MeshFilter>();
+            bool sphere = mf != null && mf.sharedMesh != null && mf.sharedMesh.name.StartsWith("Sphere");
+            if (sphere)
+            {
+                if (go.GetComponent<SphereCollider>() == null)
+                {
+                    if (existing != null) UnityEngine.Object.DestroyImmediate(existing);
+                    go.AddComponent<SphereCollider>();
+                }
+            }
+            else if (go.GetComponent<BoxCollider>() == null)
+            {
+                if (existing != null) UnityEngine.Object.DestroyImmediate(existing);
+                go.AddComponent<BoxCollider>();
+            }
+        }
+
         public static Font Font
         {
             get

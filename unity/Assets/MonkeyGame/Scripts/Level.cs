@@ -57,7 +57,7 @@ namespace MonkeyGame
                 go = GameObject.CreatePrimitive(PrimitiveType.Cube);
                 var l = (List<object>)s["s"];
                 go.transform.localScale = new Vector3((float)Json.Num(l[0]), (float)Json.Num(l[1]), (float)Json.Num(l[2]));
-                if (!solid) Destroy(go.GetComponent<Collider>());
+                Art.SetSolid(go, solid);
             }
             else if (type == "cyl")
             {
@@ -76,7 +76,7 @@ namespace MonkeyGame
             {
                 go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
                 go.transform.localScale = Vector3.one * (float)Json.Num(s, "r") * 2f;
-                if (!solid) Destroy(go.GetComponent<Collider>());
+                Art.SetSolid(go, solid);
             }
             else return;
             go.isStatic = true;

@@ -219,7 +219,7 @@ namespace MonkeyGame
         Transform Box(Vector3 pos, Vector3 size, Material mat, bool solid)
         {
             var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            if (!solid) Destroy(go.GetComponent<Collider>());
+            Art.SetSolid(go, solid);
             go.transform.SetParent(transform, false);
             go.transform.localPosition = pos;
             go.transform.localScale = size;
