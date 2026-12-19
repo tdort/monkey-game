@@ -100,6 +100,10 @@ namespace MonkeyGame.EditorTools
                 PlayerSettings.runInBackground = true;
                 PlayerSettings.usePlayerLog = true;
                 PlayerSettings.visibleInBackground = true;
+                // OpenXR refuses to build if its settings get loaded for the first time
+                // during the build ("found in project but not yet loaded"), so load them now.
+                FeatureHelpers.RefreshFeatures(BuildTargetGroup.Standalone);
+                OpenXRSettings.GetSettingsForBuildTargetGroup(BuildTargetGroup.Standalone);
                 DisableXR(BuildTargetGroup.Standalone);
                 AssetDatabase.SaveAssets();
                 CreateScene();

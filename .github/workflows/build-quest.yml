@@ -48,6 +48,7 @@ jobs:
       name: ${{ steps.ver.outputs.name }}
       vname: ${{ steps.ver.outputs.vname }}
       pre: ${{ steps.ver.outputs.pre }}
+      unity: ${{ steps.ver.outputs.unity }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -85,6 +86,15 @@ jobs:
             PREV="$LAST_RELEASE"
           fi
           RANGE="${PREV:+$PREV..}HEAD"
+
+          # Unity takes much longer than Godot, so test builds only rebuild Unity when
+          # something in unity/ changed. Releases always build everything.
+          UNITY=true
+          if [ "$PRE" = true ] && [ -n "$PREV" ] && [ -z "$(git diff --name-only "$PREV" HEAD -- unity/ .github/)" ]; then
+            UNITY=false
+            echo "Unity unchanged since $PREV: Unity builds skipped this time." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "unity=$UNITY" >> "$GITHUB_OUTPUT"
           {
             echo "## Changes"
             if [ -n "$PREV" ]; then echo "_Since ${PREV}_"; echo; fi
@@ -151,6 +161,7 @@ jobs:
 
   unity:
     needs: version
+    if: needs.version.outputs.unity == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
@@ -219,10 +230,12 @@ jobs:
           path: build/unity/MonkeyGame-Unity.apk
           if-no-files-found: error
 
-  # Unity PC versions (keyboard and mouse). Runs after the Quest build, one at a
-  # time, so only one Unity licence activation is in use at once.
+  # Unity PC versions (keyboard and mouse). They run at the same time as the Quest
+  # build, Windows then Linux, so at most two Unity licence activations are in use
+  # at once (a Personal licence allows two).
   unity-pc:
-    needs: [version, unity]
+    needs: version
+    if: needs.version.outputs.unity == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
@@ -318,7 +331,11 @@ jobs:
     needs: [version, godot, unity, unity-pc]
     # Unity "success" also covers "skipped because the secrets aren't set".
     # If Unity is set up but fails, nothing is published, so the build number isn't used up.
-    if: always() && needs.godot.result == 'success' && needs.unity.result == 'success' && needs.unity-pc.result == 'success' && github.event_name != 'pull_request'
+    if: >-
+      always() && needs.godot.result == 'success'
+      && (needs.unity.result == 'success' || needs.unity.result == 'skipped')
+      && (needs.unity-pc.result == 'success' || needs.unity-pc.result == 'skipped')
+      && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -339,6 +356,8 @@ jobs:
             if [ -f dist/MonkeyGame-Unity.apk ]; then
               echo "- **Quest, Unity alpha:** \`MonkeyGame-Unity.apk\` installs next to the Godot version as *Monkey Game (Unity Alpha)*."
               echo "- **PC, Unity alpha:** \`MonkeyGame-Unity-PC-Windows.zip\` (run \`MonkeyGame.exe\`) or \`MonkeyGame-Unity-PC-Linux.zip\` (run \`MonkeyGame.x86_64\`)."
+            elif [ "${{ needs.unity.result }}" = skipped ]; then
+              echo "- *Unity alpha: not rebuilt this time (no Unity changes), the previous Unity build still works.*"
             else
               echo "- *Unity alpha: not built this time (${{ needs.unity.result }}).*"
             fi
